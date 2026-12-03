@@ -16,6 +16,9 @@ export interface AuthUser {
 interface AuthContextType {
   user: AuthUser | null;
   loadingAuth: boolean;
+  emRecuperacaoSenha: boolean;
+  erroRecuperacaoInicial: string | null;
+  limparErroRecuperacaoInicial: () => void;
   login: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   registrarAluno: (
     nome: string,
@@ -24,18 +27,146 @@ interface AuthContextType {
     password: string,
     biometria?: { fotoBase64: string; hashAssinatura: string }
   ) => Promise<{ ok: boolean; error?: string }>;
+  solicitarRecuperacaoSenha: (
+    email: string
+  ) => Promise<{ ok: boolean; protocolo?: string; error?: string }>;
+  validarCodigoRecuperacaoOtp: (
+    email: string,
+    codigoOtp: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  redefinirNovaSenha: (
+    novaSenha: string
+  ) => Promise<{ ok: boolean; protocolo?: string; email?: string; error?: string }>;
+  cancelarRecuperacaoSenha: () => Promise<void>;
+  alterarSenhaLogado: (
+    senhaAtual: string,
+    novaSenha: string
+  ) => Promise<{ ok: boolean; protocolo?: string; error?: string }>;
   logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const STORAGE_KEY = 'SEMEC_AUTH_SESSION';
+const RECOVERY_PENDING_KEY = 'SEMEC_RECOVERY_PENDING';
+const RECOVERY_PROTOCOL_KEY = 'SEMEC_LAST_RECOVERY_PROTOCOL';
+
+function gerarCodigoProtocolo(prefixo: 'REC' | 'ALT'): string {
+  const agora = new Date();
+  const y = agora.getFullYear();
+  const m = String(agora.getMonth() + 1).padStart(2, '0');
+  const d = String(agora.getDate()).padStart(2, '0');
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(6);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 6; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  const sufixo = Array.from(bytes)
+    .map((b) => chars[b % chars.length])
+    .join('');
+  return `${prefixo}-${y}${m}${d}-${sufixo}`;
+}
+
+function inspecionarUrlRecuperacao(): {
+  isRecovery: boolean;
+  tokenHash?: string;
+  errorDesc?: string;
+} {
+  if (typeof window === 'undefined') return { isRecovery: false };
+  const rawHash = window.location.hash || '';
+  const rawSearch = window.location.search || '';
+  const hashParams = new URLSearchParams(rawHash.startsWith('#') ? rawHash.slice(1) : rawHash);
+  const searchParams = new URLSearchParams(rawSearch);
+
+  const errorCode = hashParams.get('error_code') || searchParams.get('error_code');
+  const errorDesc =
+    hashParams.get('error_description') || searchParams.get('error_description') || undefined;
+  const type = hashParams.get('type') || searchParams.get('type');
+  const tokenHash = searchParams.get('token_hash') || undefined;
+
+  return {
+    isRecovery:
+      type === 'recovery' ||
+      Boolean(errorCode && (type === 'recovery' || errorCode.includes('otp'))),
+    tokenHash,
+    errorDesc,
+  };
+}
+
+function limparParametrosUrl(): void {
+  if (typeof window === 'undefined') return;
+  if (window.location.hash || window.location.search) {
+    window.history.replaceState({}, document.title, window.location.pathname);
+  }
+}
+
+function traduzirErroAuth(msg: string): string {
+  const lower = (msg || '').toLowerCase();
+  if (lower.includes('rate limit') || lower.includes('once every') || lower.includes('too many')) {
+    return 'Por segurança, aguarde cerca de 60 segundos antes de solicitar um novo envio.';
+  }
+  if (lower.includes('expired') || lower.includes('invalid')) {
+    return 'O link ou código de recuperação é inválido ou expirou. Solicite um novo protocolo.';
+  }
+  if (lower.includes('different from the old password') || lower.includes('same_password')) {
+    return 'A nova senha deve ser diferente da senha utilizada anteriormente.';
+  }
+  if (lower.includes('weak') || lower.includes('at least')) {
+    return 'A senha informada é muito curta. Utilize no mínimo 6 caracteres com letras e números.';
+  }
+  if (lower.includes('sending recovery email') || lower.includes('smtp') || lower.includes('500')) {
+    return 'Não foi possível disparar o e-mail de recuperação neste momento (serviço de e-mail indisponível). Contate a SEMEC pelo e-mail transporte.universitario@capivari.sp.gov.br.';
+  }
+  return msg || 'Não foi possível concluir a operação de segurança.';
+}
+
+async function registrarAuditoriaProtocolo(
+  codigoProtocolo: string,
+  email: string,
+  etapa: 'SOLICITADO' | 'CODIGO_VALIDADO' | 'REDEFINIDO' | 'ALTERADO_LOGADO'
+): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  try {
+    await supabase.from('protocolos_recuperacao_senha').insert({
+      codigo_protocolo: codigoProtocolo,
+      email_usuario: email,
+      etapa,
+      user_agent: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 250) : null,
+    });
+  } catch {
+    // Registro de auditoria complementar não-bloqueante caso a tabela ainda não tenha sido criada
+  }
+}
+
+// Captura estado inicial da URL imediatamente antes que o cliente OAuth consuma o hash
+const estadoInicialUrl = inspecionarUrlRecuperacao();
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loadingAuth, setLoadingAuth] = useState(true);
+  const [emRecuperacaoSenha, setEmRecuperacaoSenha] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      (estadoInicialUrl.isRecovery && !estadoInicialUrl.errorDesc) ||
+      sessionStorage.getItem(RECOVERY_PENDING_KEY) === '1'
+    );
+  });
+  const [erroRecuperacaoInicial, setErroRecuperacaoInicial] = useState<string | null>(() => {
+    if (estadoInicialUrl.errorDesc) {
+      return traduzirErroAuth(estadoInicialUrl.errorDesc);
+    }
+    return null;
+  });
 
-  const carregarPerfilSupabase = async (uid: string, emailFallback: string, meta?: any): Promise<AuthUser> => {
+  const limparErroRecuperacaoInicial = () => setErroRecuperacaoInicial(null);
+
+  const carregarPerfilSupabase = async (
+    uid: string,
+    emailFallback: string,
+    meta?: Record<string, unknown>
+  ): Promise<AuthUser> => {
     if (supabase) {
       const { data } = await supabase
         .from('perfis_usuarios')
@@ -58,8 +189,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return {
       id: uid,
       email: emailFallback,
-      nome: meta?.nome || emailFallback.split('@')[0],
-      cpf: meta?.cpf,
+      nome: (meta?.nome as string) || emailFallback.split('@')[0],
+      cpf: meta?.cpf as string | undefined,
       role: roleMeta,
     };
   };
@@ -69,12 +200,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const init = async () => {
       try {
+        if (estadoInicialUrl.errorDesc) {
+          sessionStorage.removeItem(RECOVERY_PENDING_KEY);
+          limparParametrosUrl();
+        } else if (estadoInicialUrl.isRecovery) {
+          sessionStorage.setItem(RECOVERY_PENDING_KEY, '1');
+          setEmRecuperacaoSenha(true);
+        }
+
         if (isSupabaseConfigured && supabase) {
+          // Suporte a links PKCE/TokenHash (?token_hash=...&type=recovery)
+          if (estadoInicialUrl.tokenHash && estadoInicialUrl.isRecovery && !estadoInicialUrl.errorDesc) {
+            const { error: otpErr } = await supabase.auth.verifyOtp({
+              token_hash: estadoInicialUrl.tokenHash,
+              type: 'recovery',
+            });
+            if (otpErr && ativo) {
+              sessionStorage.removeItem(RECOVERY_PENDING_KEY);
+              setEmRecuperacaoSenha(false);
+              setErroRecuperacaoInicial(traduzirErroAuth(otpErr.message));
+              limparParametrosUrl();
+            }
+          }
+
           const { data } = await supabase.auth.getSession();
           if (data.session?.user && ativo) {
             const u = data.session.user;
-            const perfil = await carregarPerfilSupabase(u.id, u.email || '', u.user_metadata);
+            const perfil = await carregarPerfilSupabase(
+              u.id,
+              u.email || '',
+              u.user_metadata as Record<string, unknown>
+            );
             if (ativo) setUser(perfil);
+          } else if (sessionStorage.getItem(RECOVERY_PENDING_KEY) === '1' && !estadoInicialUrl.isRecovery) {
+            // Sem sessão ativa de recuperação válida: limpa trava residual
+            sessionStorage.removeItem(RECOVERY_PENDING_KEY);
+            if (ativo) setEmRecuperacaoSenha(false);
           }
         } else {
           const saved = sessionStorage.getItem(STORAGE_KEY);
@@ -90,16 +251,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     void init();
 
     if (isSupabaseConfigured && supabase) {
-      const { data: listener } = supabase.auth.onAuthStateChange(async (_event, session) => {
+      const { data: listener } = supabase.auth.onAuthStateChange(async (event, session) => {
+        if (event === 'PASSWORD_RECOVERY') {
+          sessionStorage.setItem(RECOVERY_PENDING_KEY, '1');
+          if (ativo) setEmRecuperacaoSenha(true);
+          limparParametrosUrl();
+        }
+
         if (session?.user) {
           const perfil = await carregarPerfilSupabase(
             session.user.id,
             session.user.email || '',
-            session.user.user_metadata
+            session.user.user_metadata as Record<string, unknown>
           );
-          setUser(perfil);
+          if (ativo) setUser(perfil);
         } else {
-          setUser(null);
+          if (ativo) setUser(null);
         }
       });
       return () => {
@@ -123,14 +290,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
 
       if (error) {
+        const lower = error.message.toLowerCase();
+        if (lower.includes('email not confirmed')) {
+          return {
+            ok: false,
+            error: 'Seu e-mail aguarda confirmação. Verifique sua caixa de entrada e spam.',
+          };
+        }
         return { ok: false, error: 'E-mail ou senha inválidos. Verifique suas credenciais.' };
       }
 
       if (data.user) {
+        sessionStorage.removeItem(RECOVERY_PENDING_KEY);
+        setEmRecuperacaoSenha(false);
         const perfil = await carregarPerfilSupabase(
           data.user.id,
           data.user.email || emailLimpo,
-          data.user.user_metadata
+          data.user.user_metadata as Record<string, unknown>
         );
         setUser(perfil);
         return { ok: true };
@@ -167,7 +343,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
 
       if (error) {
-        return { ok: false, error: error.message };
+        return { ok: false, error: traduzirErroAuth(error.message) };
       }
 
       if (data.user) {
@@ -195,19 +371,204 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
-    return { ok: false, error: 'Não foi possível concluir o cadastro. Verifique a conexão com o servidor.' };
+    return {
+      ok: false,
+      error: 'Não foi possível concluir o cadastro. Verifique a conexão com o servidor.',
+    };
+  };
+
+  const solicitarRecuperacaoSenha = async (
+    email: string
+  ): Promise<{ ok: boolean; protocolo?: string; error?: string }> => {
+    const emailLimpo = email.trim().toLowerCase();
+    if (!emailLimpo) {
+      return { ok: false, error: 'Informe o e-mail cadastrado para recuperar sua senha.' };
+    }
+
+    if (!isSupabaseConfigured || !supabase) {
+      return {
+        ok: false,
+        error: 'Serviço de autenticação indisponível no momento.',
+      };
+    }
+
+    const protocolo = gerarCodigoProtocolo('REC');
+    const redirectTo =
+      typeof window !== 'undefined' ? `${window.location.origin}/?type=recovery` : undefined;
+
+    const { error } = await supabase.auth.resetPasswordForEmail(emailLimpo, {
+      redirectTo,
+    });
+
+    if (error) {
+      return { ok: false, error: traduzirErroAuth(error.message) };
+    }
+
+    if (typeof window !== 'undefined') {
+      sessionStorage.setItem(RECOVERY_PROTOCOL_KEY, protocolo);
+    }
+    await registrarAuditoriaProtocolo(protocolo, emailLimpo, 'SOLICITADO');
+
+    return { ok: true, protocolo };
+  };
+
+  const validarCodigoRecuperacaoOtp = async (
+    email: string,
+    codigoOtp: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const emailLimpo = email.trim().toLowerCase();
+    const tokenLimpo = codigoOtp.replace(/\s+/g, '').trim();
+
+    if (!emailLimpo || !tokenLimpo) {
+      return { ok: false, error: 'Informe o e-mail e o código recebido.' };
+    }
+
+    if (!isSupabaseConfigured || !supabase) {
+      return { ok: false, error: 'Serviço de autenticação indisponível.' };
+    }
+
+    const { data, error } = await supabase.auth.verifyOtp({
+      email: emailLimpo,
+      token: tokenLimpo,
+      type: 'recovery',
+    });
+
+    if (error || !data.session) {
+      return {
+        ok: false,
+        error: traduzirErroAuth(error?.message || 'Código inválido ou expirado.'),
+      };
+    }
+
+    sessionStorage.setItem(RECOVERY_PENDING_KEY, '1');
+    setEmRecuperacaoSenha(true);
+
+    const protocoloAtual =
+      sessionStorage.getItem(RECOVERY_PROTOCOL_KEY) || gerarCodigoProtocolo('REC');
+    sessionStorage.setItem(RECOVERY_PROTOCOL_KEY, protocoloAtual);
+    await registrarAuditoriaProtocolo(protocoloAtual, emailLimpo, 'CODIGO_VALIDADO');
+
+    return { ok: true };
+  };
+
+  const redefinirNovaSenha = async (
+    novaSenha: string
+  ): Promise<{ ok: boolean; protocolo?: string; email?: string; error?: string }> => {
+    if (!novaSenha || novaSenha.length < 6) {
+      return { ok: false, error: 'A nova senha deve conter no mínimo 6 caracteres.' };
+    }
+
+    if (!isSupabaseConfigured || !supabase) {
+      return { ok: false, error: 'Serviço de autenticação indisponível.' };
+    }
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const emailAtual = sessionData.session?.user?.email || user?.email || '';
+
+    const { error } = await supabase.auth.updateUser({
+      password: novaSenha,
+    });
+
+    if (error) {
+      return { ok: false, error: traduzirErroAuth(error.message) };
+    }
+
+    const protocolo =
+      sessionStorage.getItem(RECOVERY_PROTOCOL_KEY) || gerarCodigoProtocolo('REC');
+    await registrarAuditoriaProtocolo(protocolo, emailAtual || 'usuario-autenticado', 'REDEFINIDO');
+
+    // Encerra a sessão temporária de recuperação e limpa artefatos de URL por segurança
+    sessionStorage.removeItem(RECOVERY_PENDING_KEY);
+    sessionStorage.removeItem(RECOVERY_PROTOCOL_KEY);
+    limparParametrosUrl();
+    await supabase.auth.signOut();
+    setEmRecuperacaoSenha(false);
+    setUser(null);
+
+    return { ok: true, protocolo, email: emailAtual };
+  };
+
+  const cancelarRecuperacaoSenha = async (): Promise<void> => {
+    sessionStorage.removeItem(RECOVERY_PENDING_KEY);
+    sessionStorage.removeItem(RECOVERY_PROTOCOL_KEY);
+    limparParametrosUrl();
+    if (isSupabaseConfigured && supabase) {
+      await supabase.auth.signOut();
+    }
+    setEmRecuperacaoSenha(false);
+    setUser(null);
+  };
+
+  const alterarSenhaLogado = async (
+    senhaAtual: string,
+    novaSenha: string
+  ): Promise<{ ok: boolean; protocolo?: string; error?: string }> => {
+    if (!user?.email) {
+      return { ok: false, error: 'Usuário não identificado na sessão atual.' };
+    }
+    if (!novaSenha || novaSenha.length < 6) {
+      return { ok: false, error: 'A nova senha deve ter pelo menos 6 caracteres.' };
+    }
+    if (senhaAtual === novaSenha) {
+      return { ok: false, error: 'A nova senha deve ser diferente da senha atual.' };
+    }
+    if (!isSupabaseConfigured || !supabase) {
+      return { ok: false, error: 'Serviço de autenticação indisponível.' };
+    }
+
+    // Reautenticação obrigatória para confirmar posse da senha atual
+    const { error: checkErr } = await supabase.auth.signInWithPassword({
+      email: user.email,
+      password: senhaAtual,
+    });
+
+    if (checkErr) {
+      return { ok: false, error: 'A senha atual informada está incorreta.' };
+    }
+
+    const { error: updateErr } = await supabase.auth.updateUser({
+      password: novaSenha,
+    });
+
+    if (updateErr) {
+      return { ok: false, error: traduzirErroAuth(updateErr.message) };
+    }
+
+    const protocolo = gerarCodigoProtocolo('ALT');
+    await registrarAuditoriaProtocolo(protocolo, user.email, 'ALTERADO_LOGADO');
+
+    return { ok: true, protocolo };
   };
 
   const logout = async () => {
+    sessionStorage.removeItem(RECOVERY_PENDING_KEY);
+    sessionStorage.removeItem(RECOVERY_PROTOCOL_KEY);
     if (isSupabaseConfigured && supabase) {
       await supabase.auth.signOut();
     }
     sessionStorage.removeItem(STORAGE_KEY);
+    setEmRecuperacaoSenha(false);
     setUser(null);
   };
 
   return (
-    <AuthContext.Provider value={{ user, loadingAuth, login, registrarAluno, logout }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        loadingAuth,
+        emRecuperacaoSenha,
+        erroRecuperacaoInicial,
+        limparErroRecuperacaoInicial,
+        login,
+        registrarAluno,
+        solicitarRecuperacaoSenha,
+        validarCodigoRecuperacaoOtp,
+        redefinirNovaSenha,
+        cancelarRecuperacaoSenha,
+        alterarSenhaLogado,
+        logout,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
