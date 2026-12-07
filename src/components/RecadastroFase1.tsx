@@ -59,6 +59,12 @@ const { Option } = Select;
 export const RecadastroFase1: React.FC = () => {
   const { alunoAtual, atualizarCadastroAluno, configPrazos } = useApp();
   const janelaRecadastro = avaliarJanelaRecadastro(configPrazos);
+  const dataAtualizacaoAluno = alunoAtual.dataAtualizacao
+    ? dayjs(alunoAtual.dataAtualizacao).format('YYYY-MM-DD')
+    : '';
+  const jaDeferidoNoCicloAtual =
+    alunoAtual.status === 'APROVADO' &&
+    (!configPrazos.recadastroInicio || dataAtualizacaoAluno >= configPrazos.recadastroInicio);
   const [currentStep, setCurrentStep] = useState(0);
   const [form] = Form.useForm();
   const [faixaDesejada, setFaixaDesejada] = useState<FaixaReembolso>(
@@ -231,6 +237,12 @@ export const RecadastroFase1: React.FC = () => {
   };
 
   const handleFinalizar = async () => {
+    if (jaDeferidoNoCicloAtual) {
+      message.warning(
+        'Seu cadastro/recadastro já foi deferido neste período. Um novo envio só será permitido na abertura do próximo recadastramento.'
+      );
+      return;
+    }
     if (!janelaRecadastro.aberta) {
       message.error(janelaRecadastro.motivo || 'O período de Cadastro/Recadastro está fechado.');
       return;
@@ -327,20 +339,42 @@ export const RecadastroFase1: React.FC = () => {
         style={{ marginBottom: 20, borderRadius: 6 }}
       />
 
-      <Steps
-        current={currentStep}
-        responsive
-        size="small"
-        style={{ marginBottom: 32 }}
-        items={[
-          { title: 'Dados Pessoais & Endereço', icon: <UserOutlined /> },
-          { title: 'Dados Bancários & PIX', icon: <BankOutlined /> },
-          { title: 'Faixa, Renda & Documentos', icon: <FileDoneOutlined /> },
-          { title: 'Lei, Decreto & Assinatura Facial', icon: <SafetyCertificateOutlined /> },
-        ]}
-      />
+      {jaDeferidoNoCicloAtual ? (
+        <Alert
+          type="success"
+          showIcon
+          icon={<CheckCircleOutlined style={{ fontSize: 24, color: '#1B5E3A' }} />}
+          message="Cadastro / Recadastro Deferido neste Período"
+          description={`Seu requerimento já foi homologado pela SEMEC Capivari na faixa ${alunoAtual.faixaReembolso}. Após o deferimento, não é possível reenviar ou alterar os dados cadastrais; um novo envio será liberado automaticamente apenas quando a SEMEC abrir o próximo período semestral de recadastramento.`}
+          style={{ borderRadius: 6, padding: 20, border: '1px solid #C8E6C9', background: '#E8F5E9' }}
+          action={
+            <Button
+              type="primary"
+              icon={<FilePdfOutlined />}
+              loading={gerandoPdf}
+              style={{ background: '#1B5E3A', borderColor: '#1B5E3A' }}
+              onClick={handleBaixarPdfOficial}
+            >
+              Baixar PDF Oficial Preenchido
+            </Button>
+          }
+        />
+      ) : (
+        <>
+          <Steps
+            current={currentStep}
+            responsive
+            size="small"
+            style={{ marginBottom: 32 }}
+            items={[
+              { title: 'Dados Pessoais & Endereço', icon: <UserOutlined /> },
+              { title: 'Dados Bancários & PIX', icon: <BankOutlined /> },
+              { title: 'Faixa, Renda & Documentos', icon: <FileDoneOutlined /> },
+              { title: 'Lei, Decreto & Assinatura Facial', icon: <SafetyCertificateOutlined /> },
+            ]}
+          />
 
-      {enviadoSucesso ? (
+          {enviadoSucesso ? (
         <Alert
           type="success"
           showIcon
@@ -969,6 +1003,8 @@ export const RecadastroFase1: React.FC = () => {
             </Space>
           </Space>
         </Form>
+      )}
+        </>
       )}
     </Card>
   );
