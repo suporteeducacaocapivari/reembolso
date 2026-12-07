@@ -19,7 +19,6 @@ import {
   UserOutlined,
   BankOutlined,
   KeyOutlined,
-  ScanOutlined,
   LogoutOutlined,
   CodeOutlined,
   LockOutlined,
@@ -29,7 +28,6 @@ import { AppProvider, useApp } from './context/AppContext';
 import { AreaAluno } from './components/AreaAluno';
 import { PainelSecretaria } from './components/PainelSecretaria';
 import { LoginPage } from './components/LoginPage';
-import { setGeminiApiKey, getGeminiApiKey } from './services/geminiService';
 
 dayjs.locale('pt-br');
 
@@ -38,8 +36,6 @@ const { Header, Content, Footer } = Layout;
 const MainContent: React.FC = () => {
   const { user, loadingAuth, emRecuperacaoSenha, alterarSenhaLogado, logout } = useAuth();
   const { perfil, setPerfil } = useApp();
-  const [modalApiKeyOpen, setModalApiKeyOpen] = useState(false);
-  const [chaveInput, setChaveInput] = useState(() => getGeminiApiKey());
 
   // Modal de alteração de senha pelo usuário logado
   const [modalSenhaOpen, setModalSenhaOpen] = useState(false);
@@ -78,16 +74,6 @@ const MainContent: React.FC = () => {
 
   const isDev = user.role === 'DEV';
   const isAdmin = user.role === 'ADMIN';
-
-  const handleSalvarApiKey = () => {
-    setGeminiApiKey(chaveInput.trim());
-    message.success(
-      chaveInput.trim()
-        ? 'Chave do motor de leitura documental (Gemini) salva com sucesso!'
-        : 'Chave removida. O sistema continuará usando o motor local gratuito (QR Code + OCR).'
-    );
-    setModalApiKeyOpen(false);
-  };
 
   const handleConfirmarTrocaSenha = async (values: {
     senhaAtual: string;
@@ -177,23 +163,6 @@ const MainContent: React.FC = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           {isDev && (
             <>
-              <Button
-                type="default"
-                icon={<ScanOutlined style={{ color: getGeminiApiKey() ? '#1B5E3A' : '#C99B53' }} />}
-                style={{
-                  color: '#1F2421',
-                  background: '#FFFFFF',
-                  border: '1.5px solid #C99B53',
-                  borderRadius: 6,
-                  fontWeight: 600,
-                  fontSize: 12,
-                }}
-                size="middle"
-                onClick={() => setModalApiKeyOpen(true)}
-              >
-                {getGeminiApiKey() ? 'OCR Gemini Ativo' : 'Configurar OCR'}
-              </Button>
-
               <Button
                 type={perfil === 'ALUNO' ? 'primary' : 'default'}
                 icon={<UserOutlined />}
@@ -382,31 +351,6 @@ const MainContent: React.FC = () => {
             </Button>
           </div>
         </Form>
-      </Modal>
-
-      {/* MODAL CONFIGURAÇÃO MOTOR DOCUMENTAL (EXCLUSIVO DEV) */}
-      <Modal
-        title={
-          <span style={{ fontFamily: "'Merriweather', serif", fontWeight: 700, color: '#1F2421' }}>
-            Configuração do Motor de Extração Documental
-          </span>
-        }
-        open={modalApiKeyOpen}
-        onCancel={() => setModalApiKeyOpen(false)}
-        onOk={handleSalvarApiKey}
-        okText="Salvar Configuração"
-        cancelText="Fechar"
-      >
-        <p style={{ color: '#59615C', fontSize: 13, marginBottom: 12 }}>
-          Para leitura automatizada de notas fiscais e cupons fiscais via modelo <code>gemini-2.5-flash</code>, informe a chave da API abaixo.
-        </p>
-        <Input.Password
-          prefix={<KeyOutlined style={{ color: '#59615C' }} />}
-          placeholder="Cole sua GEMINI_API_KEY aqui"
-          value={chaveInput}
-          onChange={(e) => setChaveInput(e.target.value)}
-          style={{ borderRadius: 6 }}
-        />
       </Modal>
     </Layout>
   );
