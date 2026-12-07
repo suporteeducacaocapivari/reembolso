@@ -28,6 +28,12 @@ export interface EmpresaTransporte {
   observacao?: string;
 }
 
+export interface JanelaMensalConfig {
+  ativo: boolean;
+  dataInicio: string; // YYYY-MM-DD
+  dataFim: string; // YYYY-MM-DD
+}
+
 export interface ConfiguracaoPrazos {
   recadastroAtivo: boolean;
   recadastroInicio: string; // YYYY-MM-DD
@@ -35,6 +41,7 @@ export interface ConfiguracaoPrazos {
   prestacaoAtiva: boolean;
   prestacaoDiaInicio: number; // 1..31
   prestacaoDiaLimite: number; // 1..31 (Art. 4º Lei 5.103/2017: até dia 30)
+  janelasMensais?: Record<string, JanelaMensalConfig>;
   mensagemBloqueioRecadastro?: string;
   mensagemBloqueioPrestacao?: string;
   atualizadoEm?: string;

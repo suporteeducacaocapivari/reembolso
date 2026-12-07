@@ -376,10 +376,13 @@ CREATE TABLE IF NOT EXISTS public.configuracoes_sistema (
   prestacao_ativa BOOLEAN NOT NULL DEFAULT TRUE,
   prestacao_dia_inicio INTEGER NOT NULL DEFAULT 1 CHECK (prestacao_dia_inicio BETWEEN 1 AND 31),
   prestacao_dia_limite INTEGER NOT NULL DEFAULT 30 CHECK (prestacao_dia_limite BETWEEN 1 AND 31),
+  janelas_mensais JSONB NOT NULL DEFAULT '{}'::jsonb,
   mensagem_bloqueio_recadastro TEXT,
   mensagem_bloqueio_prestacao TEXT,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.configuracoes_sistema ADD COLUMN IF NOT EXISTS janelas_mensais JSONB NOT NULL DEFAULT '{}'::jsonb;
 
 INSERT INTO public.configuracoes_sistema (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 

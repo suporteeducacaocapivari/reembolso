@@ -467,6 +467,10 @@ export async function carregarConfigPrazosDb(): Promise<ConfiguracaoPrazos | nul
     prestacaoAtiva: Boolean(data.prestacao_ativa),
     prestacaoDiaInicio: Number(data.prestacao_dia_inicio ?? 1),
     prestacaoDiaLimite: Number(data.prestacao_dia_limite ?? 30),
+    janelasMensais:
+      data.janelas_mensais && typeof data.janelas_mensais === 'object'
+        ? data.janelas_mensais
+        : {},
     mensagemBloqueioRecadastro: data.mensagem_bloqueio_recadastro || undefined,
     mensagemBloqueioPrestacao: data.mensagem_bloqueio_prestacao || undefined,
     atualizadoEm: data.updated_at || undefined,
@@ -475,7 +479,8 @@ export async function carregarConfigPrazosDb(): Promise<ConfiguracaoPrazos | nul
 
 export async function salvarConfigPrazosDb(config: ConfiguracaoPrazos): Promise<DbActionResult> {
   if (!supabase) return { ok: true };
-  const { error } = await supabase.from('configuracoes_sistema').upsert({
+
+  const basePayload = {
     id: 1,
     recadastro_ativo: config.recadastroAtivo,
     recadastro_inicio: config.recadastroInicio,
@@ -485,7 +490,18 @@ export async function salvarConfigPrazosDb(config: ConfiguracaoPrazos): Promise<
     prestacao_dia_limite: config.prestacaoDiaLimite,
     mensagem_bloqueio_recadastro: config.mensagemBloqueioRecadastro ?? null,
     mensagem_bloqueio_prestacao: config.mensagemBloqueioPrestacao ?? null,
+  };
+
+  let { error } = await supabase.from('configuracoes_sistema').upsert({
+    ...basePayload,
+    janelas_mensais: config.janelasMensais ?? {},
   });
+
+  // Fallback compatível caso a coluna janelas_mensais ainda não tenha sido adicionada no Supabase remoto
+  if (error && error.message.toLowerCase().includes('janelas_mensais')) {
+    const retry = await supabase.from('configuracoes_sistema').upsert(basePayload);
+    error = retry.error;
+  }
 
   if (error) {
     console.warn('Erro ao salvar configurações de prazos:', error.message);

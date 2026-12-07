@@ -25,6 +25,7 @@ import {
   FilePdfOutlined,
   CalculatorOutlined,
 } from '@ant-design/icons';
+import dayjs from 'dayjs';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { RecadastroFase1 } from './RecadastroFase1';
@@ -45,10 +46,10 @@ export const AreaAluno: React.FC = () => {
   const { user } = useAuth();
   const { alunoAtual, todosAlunos, setAlunoAtualId, protocolos, fecharMesAluno, configPrazos } = useApp();
 
-  const janelaPrestacao = avaliarJanelaPrestacao(configPrazos);
-
   const opcoesMeses = useMemo(() => gerarMesesReferenciaDisponiveis(4), []);
   const [mesReferencia, setMesReferencia] = useState<string>(() => opcoesMeses[0]?.value || '2026-12');
+  const janelaPrestacao = avaliarJanelaPrestacao(configPrazos, mesReferencia);
+  const janelaMesEspecifica = configPrazos.janelasMensais?.[mesReferencia];
   const [tipoTransporte, setTipoTransporte] = useState<TipoTransporte>('FRETADO');
   const [abaAtiva, setAbaAtiva] = useState<string>(() =>
     alunoAtual.status === 'APROVADO' ? 'prestacao' : 'recadastro'
@@ -403,7 +404,9 @@ export const AreaAluno: React.FC = () => {
                   showIcon
                   message={
                     janelaPrestacao.aberta
-                      ? `Período de envio mensal aberto (dia ${configPrazos.prestacaoDiaInicio} ao dia ${configPrazos.prestacaoDiaLimite} de cada mês)`
+                      ? janelaMesEspecifica
+                        ? `Período de envio para ${formatarMesReferencia(mesReferencia)} aberto: ${dayjs(janelaMesEspecifica.dataInicio).format('DD/MM/YYYY')} a ${dayjs(janelaMesEspecifica.dataFim).format('DD/MM/YYYY')}`
+                        : `Período de envio mensal aberto (dia ${configPrazos.prestacaoDiaInicio} ao dia ${configPrazos.prestacaoDiaLimite} de cada mês)`
                       : 'Envio de Comprovantes Mensais Fora do Prazo'
                   }
                   description={!janelaPrestacao.aberta ? janelaPrestacao.motivo : undefined}

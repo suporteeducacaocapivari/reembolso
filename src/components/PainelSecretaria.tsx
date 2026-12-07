@@ -68,6 +68,7 @@ import type {
   StatusProtocolo,
   EmpresaTransporte,
   StatusEmpresaTransporte,
+  JanelaMensalConfig,
 } from '../types';
 
 const { Content, Sider } = Layout;
@@ -96,6 +97,10 @@ export const PainelSecretaria: React.FC = () => {
   const [formEmpresa] = Form.useForm();
   const [salvandoPrazos, setSalvandoPrazos] = useState(false);
   const [formPrazos] = Form.useForm();
+  const [anoPrazos, setAnoPrazos] = useState<number>(() => dayjs().year());
+  const [janelasMensaisEdit, setJanelasMensaisEdit] = useState<Record<string, JanelaMensalConfig>>(
+    () => configPrazos.janelasMensais || {}
+  );
 
   const [drawerRecadastroOpen, setDrawerRecadastroOpen] = useState(false);
   const [alunoEmAnalise, setAlunoEmAnalise] = useState<AlunoCadastro | null>(null);
@@ -536,6 +541,7 @@ export const PainelSecretaria: React.FC = () => {
               | 'prazos';
             setMenuSelecionado(k);
             if (k === 'prazos') {
+              setJanelasMensaisEdit(configPrazos.janelasMensais || {});
               formPrazos.setFieldsValue({
                 recadastroAtivo: configPrazos.recadastroAtivo,
                 recadastroInicio: dayjs(configPrazos.recadastroInicio),
@@ -1106,6 +1112,7 @@ export const PainelSecretaria: React.FC = () => {
                         prestacaoAtiva: Boolean(values.prestacaoAtiva),
                         prestacaoDiaInicio: Number(values.prestacaoDiaInicio),
                         prestacaoDiaLimite: Number(values.prestacaoDiaLimite),
+                        janelasMensais: janelasMensaisEdit,
                         mensagemBloqueioRecadastro: values.mensagemBloqueioRecadastro?.trim() || undefined,
                         mensagemBloqueioPrestacao: values.mensagemBloqueioPrestacao?.trim() || undefined,
                       });
@@ -1215,6 +1222,186 @@ export const PainelSecretaria: React.FC = () => {
                   >
                     <Input placeholder="Ex: O prazo mensal encerrou no dia 30. Aguarde a abertura do próximo mês." />
                   </Form.Item>
+
+                  {/* ACCORDION MENSAL POR COMPETÊNCIA */}
+                  <div
+                    style={{
+                      background: '#F9F7F2',
+                      border: '1px solid #E6E0D4',
+                      borderRadius: 6,
+                      padding: 16,
+                      marginBottom: 20,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: 12,
+                        marginBottom: 12,
+                      }}
+                    >
+                      <div>
+                        <Text strong style={{ color: '#1F2421', fontSize: 14, display: 'block' }}>
+                          Liberação Específica por Mês (Accordion Mensal)
+                        </Text>
+                        <Text type="secondary" style={{ fontSize: 12 }}>
+                          Defina datas exatas para cada mês (ex.: Julho aberto até 02/08). Meses sem regra própria seguem o padrão geral acima.
+                        </Text>
+                      </div>
+
+                      <Space>
+                        <Text strong style={{ fontSize: 13 }}>Ano:</Text>
+                        <Select
+                          value={anoPrazos}
+                          onChange={setAnoPrazos}
+                          style={{ width: 110 }}
+                          options={[
+                            { value: anoAtual - 1, label: String(anoAtual - 1) },
+                            { value: anoAtual, label: String(anoAtual) },
+                            { value: anoAtual + 1, label: String(anoAtual + 1) },
+                          ]}
+                        />
+                      </Space>
+                    </div>
+
+                    <Collapse
+                      size="small"
+                      style={{ background: '#FFFFFF', borderColor: '#E6E0D4' }}
+                      items={Array.from({ length: 12 }, (_, idx) => {
+                        const mesNum = String(idx + 1).padStart(2, '0');
+                        const chaveMes = `${anoPrazos}-${mesNum}`;
+                        const nomeMes = formatarMesReferencia(chaveMes);
+                        const cfg = janelasMensaisEdit[chaveMes];
+
+                        const padraoInicio = dayjs(`${chaveMes}-01`).format('YYYY-MM-DD');
+                        const padraoFim = dayjs(`${chaveMes}-01`).endOf('month').format('YYYY-MM-DD');
+
+                        const atualizarMes = (novo: JanelaMensalConfig) => {
+                          setJanelasMensaisEdit((prev) => ({ ...prev, [chaveMes]: novo }));
+                        };
+
+                        const limparMes = () => {
+                          setJanelasMensaisEdit((prev) => {
+                            const copia = { ...prev };
+                            delete copia[chaveMes];
+                            return copia;
+                          });
+                        };
+
+                        return {
+                          key: chaveMes,
+                          label: (
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                width: '100%',
+                                flexWrap: 'wrap',
+                                gap: 8,
+                                paddingRight: 8,
+                              }}
+                            >
+                              <Text strong style={{ color: '#1F2421' }}>{nomeMes}</Text>
+                              {!cfg ? (
+                                <Tag color="default" style={{ margin: 0 }}>
+                                  Padrão Geral (Dia {configPrazos.prestacaoDiaInicio} a {configPrazos.prestacaoDiaLimite})
+                                </Tag>
+                              ) : cfg.ativo ? (
+                                <Tag color="success" style={{ margin: 0 }}>
+                                  Liberado: {dayjs(cfg.dataInicio).format('DD/MM/YYYY')} a {dayjs(cfg.dataFim).format('DD/MM/YYYY')}
+                                </Tag>
+                              ) : (
+                                <Tag color="error" style={{ margin: 0 }}>
+                                  Bloqueado
+                                </Tag>
+                              )}
+                            </div>
+                          ),
+                          children: (
+                            <div
+                              style={{
+                                display: 'grid',
+                                gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                                gap: 14,
+                                alignItems: 'end',
+                              }}
+                            >
+                              <div>
+                                <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 6 }}>
+                                  Status do Mês
+                                </Text>
+                                <Switch
+                                  checked={cfg ? cfg.ativo : true}
+                                  checkedChildren="Liberado"
+                                  unCheckedChildren="Bloqueado"
+                                  onChange={(checked) => {
+                                    atualizarMes({
+                                      ativo: checked,
+                                      dataInicio: cfg?.dataInicio || padraoInicio,
+                                      dataFim: cfg?.dataFim || padraoFim,
+                                    });
+                                  }}
+                                />
+                              </div>
+
+                              <div>
+                                <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
+                                  Data de Início
+                                </Text>
+                                <DatePicker
+                                  format="DD/MM/YYYY"
+                                  style={{ width: '100%' }}
+                                  value={dayjs(cfg?.dataInicio || padraoInicio)}
+                                  onChange={(d) => {
+                                    if (!d) return;
+                                    atualizarMes({
+                                      ativo: cfg ? cfg.ativo : true,
+                                      dataInicio: d.format('YYYY-MM-DD'),
+                                      dataFim: cfg?.dataFim || padraoFim,
+                                    });
+                                  }}
+                                />
+                              </div>
+
+                              <div>
+                                <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
+                                  Data Limite (aceita mês seguinte)
+                                </Text>
+                                <DatePicker
+                                  format="DD/MM/YYYY"
+                                  style={{ width: '100%' }}
+                                  value={dayjs(cfg?.dataFim || padraoFim)}
+                                  onChange={(d) => {
+                                    if (!d) return;
+                                    atualizarMes({
+                                      ativo: cfg ? cfg.ativo : true,
+                                      dataInicio: cfg?.dataInicio || padraoInicio,
+                                      dataFim: d.format('YYYY-MM-DD'),
+                                    });
+                                  }}
+                                />
+                              </div>
+
+                              <div>
+                                <Button
+                                  size="middle"
+                                  disabled={!cfg}
+                                  onClick={limparMes}
+                                  style={{ width: '100%' }}
+                                >
+                                  Usar Padrão Geral
+                                </Button>
+                              </div>
+                            </div>
+                          ),
+                        };
+                      })}
+                    />
+                  </div>
 
                   <Button
                     type="primary"

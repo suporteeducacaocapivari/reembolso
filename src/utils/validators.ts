@@ -217,12 +217,16 @@ export function avaliarJanelaRecadastro(config: {
   return { aberta: true };
 }
 
-export function avaliarJanelaPrestacao(config: {
-  prestacaoAtiva: boolean;
-  prestacaoDiaInicio: number;
-  prestacaoDiaLimite: number;
-  mensagemBloqueioPrestacao?: string;
-}): StatusJanela {
+export function avaliarJanelaPrestacao(
+  config: {
+    prestacaoAtiva: boolean;
+    prestacaoDiaInicio: number;
+    prestacaoDiaLimite: number;
+    janelasMensais?: Record<string, { ativo: boolean; dataInicio: string; dataFim: string }>;
+    mensagemBloqueioPrestacao?: string;
+  },
+  mesReferencia?: string
+): StatusJanela {
   if (!config.prestacaoAtiva) {
     return {
       aberta: false,
@@ -231,6 +235,37 @@ export function avaliarJanelaPrestacao(config: {
         'O envio mensal de Notas Fiscais e Cupons está temporariamente pausado pela SEMEC Capivari.',
     };
   }
+
+  // Se houver regra específica configurada no Accordion Mensal para o mês selecionado, ela tem prioridade
+  const janelaMes = mesReferencia ? config.janelasMensais?.[mesReferencia] : undefined;
+  if (janelaMes) {
+    const labelMes = mesReferencia ? formatarMesReferencia(mesReferencia) : '';
+    if (!janelaMes.ativo) {
+      return {
+        aberta: false,
+        motivo:
+          config.mensagemBloqueioPrestacao ||
+          `O envio de comprovantes para ${labelMes} está bloqueado pela SEMEC Capivari.`,
+      };
+    }
+    const hoje = dayjs().format('YYYY-MM-DD');
+    if (janelaMes.dataInicio && hoje < janelaMes.dataInicio) {
+      return {
+        aberta: false,
+        motivo: `O envio para ${labelMes} abrirá em ${dayjs(janelaMes.dataInicio).format('DD/MM/YYYY')}.`,
+      };
+    }
+    if (janelaMes.dataFim && hoje > janelaMes.dataFim) {
+      return {
+        aberta: false,
+        motivo:
+          config.mensagemBloqueioPrestacao ||
+          `O prazo de envio para ${labelMes} encerrou em ${dayjs(janelaMes.dataFim).format('DD/MM/YYYY')}.`,
+      };
+    }
+    return { aberta: true };
+  }
+
   const diaHoje = dayjs().date();
   if (diaHoje < config.prestacaoDiaInicio || diaHoje > config.prestacaoDiaLimite) {
     return {
