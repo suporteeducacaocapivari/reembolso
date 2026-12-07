@@ -26,7 +26,7 @@ interface AuthContextType {
     email: string,
     password: string,
     biometria?: { fotoBase64: string; hashAssinatura: string }
-  ) => Promise<{ ok: boolean; error?: string }>;
+  ) => Promise<{ ok: boolean; requiresEmailConfirmation?: boolean; error?: string }>;
   solicitarRecuperacaoSenha: (
     email: string
   ) => Promise<{ ok: boolean; protocolo?: string; error?: string }>;
@@ -325,7 +325,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     email: string,
     password: string,
     biometria?: { fotoBase64: string; hashAssinatura: string }
-  ): Promise<{ ok: boolean; error?: string }> => {
+  ): Promise<{ ok: boolean; requiresEmailConfirmation?: boolean; error?: string }> => {
     const emailLimpo = email.trim().toLowerCase();
 
     if (isSupabaseConfigured && supabase) {
@@ -347,27 +347,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (data.user) {
-        await supabase.from('perfis_usuarios').upsert({
-          id: data.user.id,
-          email: emailLimpo,
-          nome,
-          cpf,
-          role: 'ALUNO',
-          foto_facial_base64: biometria?.fotoBase64 ?? null,
-          hash_facial: biometria?.hashAssinatura ?? null,
-        });
+        // Só persiste perfil diretamente quando já existe sessão ativa (sem bloqueio de confirmação de e-mail)
+        if (data.session) {
+          await supabase.from('perfis_usuarios').upsert({
+            id: data.user.id,
+            email: emailLimpo,
+            nome,
+            cpf,
+            role: 'ALUNO',
+            foto_facial_base64: biometria?.fotoBase64 ?? null,
+            hash_facial: biometria?.hashAssinatura ?? null,
+          });
 
-        const novoUser: AuthUser = {
-          id: data.user.id,
-          email: emailLimpo,
-          nome,
-          cpf,
-          role: 'ALUNO',
-          fotoFacialBase64: biometria?.fotoBase64,
-          hashFacial: biometria?.hashAssinatura,
-        };
-        setUser(novoUser);
-        return { ok: true };
+          const novoUser: AuthUser = {
+            id: data.user.id,
+            email: emailLimpo,
+            nome,
+            cpf,
+            role: 'ALUNO',
+            fotoFacialBase64: biometria?.fotoBase64,
+            hashFacial: biometria?.hashAssinatura,
+          };
+          setUser(novoUser);
+          return { ok: true, requiresEmailConfirmation: false };
+        }
+
+        return { ok: true, requiresEmailConfirmation: true };
       }
     }
 

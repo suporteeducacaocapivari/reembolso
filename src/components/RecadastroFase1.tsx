@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Card,
   Steps,
@@ -16,6 +16,7 @@ import {
   InputNumber,
   Tabs,
   Checkbox,
+  Tag,
 } from 'antd';
 import {
   UserOutlined,
@@ -30,30 +31,73 @@ import {
   DeleteOutlined,
   SafetyCertificateOutlined,
   BookOutlined,
+  EyeOutlined,
+  WarningOutlined,
 } from '@ant-design/icons';
 import { useApp } from '../context/AppContext';
-import type { FaixaReembolso, AlunoCadastro } from '../types';
+import type { FaixaReembolso, AlunoCadastro, MembroFamiliar } from '../types';
 import { gerarPdfRequerimento } from '../services/pdfService';
+import { uploadDocumentoTransporte } from '../services/storageService';
 import { LEI_5103_2017_TEXTO, DECRETO_6892_2019_TEXTO } from '../constants/legislacao';
 import { AssinaturaFacialBox } from './AssinaturaFacialBox';
 import type { ResultadoAssinaturaFacial } from '../services/faceAuthService';
+import {
+  formatarCpf,
+  formatarTelefone,
+  formatarCep,
+  buscarEnderecoPorCep,
+  validarCpf,
+  TETO_RENDA_FAIXA_100,
+  SALARIO_MINIMO_ATUAL,
+  avaliarJanelaRecadastro,
+} from '../utils/validators';
+import dayjs from 'dayjs';
 
 const { Title, Text, Paragraph } = Typography;
 const { Option } = Select;
 
 export const RecadastroFase1: React.FC = () => {
-  const { alunoAtual, atualizarCadastroAluno } = useApp();
+  const { alunoAtual, atualizarCadastroAluno, configPrazos } = useApp();
+  const janelaRecadastro = avaliarJanelaRecadastro(configPrazos);
   const [currentStep, setCurrentStep] = useState(0);
   const [form] = Form.useForm();
-  const [faixaDesejada, setFaixaDesejada] = useState<FaixaReembolso>(alunoAtual.faixaReembolso || '75%');
+  const [faixaDesejada, setFaixaDesejada] = useState<FaixaReembolso>(
+    alunoAtual.faixaReembolso || '75%'
+  );
   const [enviadoSucesso, setEnviadoSucesso] = useState(false);
+  const [submetendo, setSubmetendo] = useState(false);
   const [gerandoPdf, setGerandoPdf] = useState(false);
   const [leuLeiEDecreto, setLeuLeiEDecreto] = useState(false);
+  const [abriuDecreto, setAbriuDecreto] = useState(false);
   const [assinaturaFacial, setAssinaturaFacial] = useState<ResultadoAssinaturaFacial | undefined>(
     alunoAtual.assinaturaFacial
   );
 
-  React.useEffect(() => {
+  // URLs reais dos documentos anexados (Supabase Storage ou fallback seguro)
+  const [docResidenciaUrl, setDocResidenciaUrl] = useState<string | undefined>(
+    alunoAtual.comprovanteResidenciaUrl
+  );
+  const [docMatriculaUrl, setDocMatriculaUrl] = useState<string | undefined>(
+    alunoAtual.comprovanteMatriculaUrl
+  );
+  const [docComplementarUrl, setDocComplementarUrl] = useState<string | undefined>(
+    alunoAtual.declaracaoCustoUrl
+  );
+  const [uploadingDoc, setUploadingDoc] = useState<string | null>(null);
+  const [buscandoCep, setBuscandoCep] = useState(false);
+  const [avisoCidadeCep, setAvisoCidadeCep] = useState<string | null>(null);
+
+  const membrosWatch = Form.useWatch('membrosFamilia', form) as MembroFamiliar[] | undefined;
+  const nomeWatch = Form.useWatch('nome', form) || alunoAtual.nome;
+  const cpfWatch = Form.useWatch('cpf', form) || alunoAtual.cpf;
+
+  const somaRendaFamiliar = (membrosWatch || []).reduce(
+    (acc, m) => acc + (Number(m?.renda) || 0),
+    0
+  );
+  const excedeTeto100 = faixaDesejada === '100%' && somaRendaFamiliar > TETO_RENDA_FAIXA_100;
+
+  useEffect(() => {
     form.setFieldsValue({
       tipoSolicitacao: alunoAtual.tipoSolicitacao || 'RECADASTRO',
       nome: alunoAtual.nome,
@@ -61,25 +105,85 @@ export const RecadastroFase1: React.FC = () => {
       cpf: alunoAtual.cpf,
       email: alunoAtual.email,
       telefone: alunoAtual.telefone,
+      cep: alunoAtual.cep || '',
       endereco: alunoAtual.endereco,
       numero: alunoAtual.numero,
       bairro: alunoAtual.bairro,
       instituicao: alunoAtual.instituicao,
       cidadeInstituicao: alunoAtual.cidadeInstituicao,
       curso: alunoAtual.curso,
-      banco: alunoAtual.banco,
+      banco: alunoAtual.banco || '001 - Banco do Brasil',
       agencia: alunoAtual.agencia,
       conta: alunoAtual.conta,
       chavePix: alunoAtual.chavePix,
-      tipoChavePix: alunoAtual.tipoChavePix,
+      tipoChavePix: alunoAtual.tipoChavePix || 'CPF',
       faixaReembolso: alunoAtual.faixaReembolso,
-      membrosFamilia: alunoAtual.membrosFamilia || [
-        { nomeCompleto: alunoAtual.nome, dataNasc: '', parentesco: 'Requerente', profissao: 'Estudante', renda: 0 },
-      ],
+      membrosFamilia:
+        alunoAtual.membrosFamilia && alunoAtual.membrosFamilia.length > 0
+          ? alunoAtual.membrosFamilia
+          : [
+              {
+                nomeCompleto: alunoAtual.nome,
+                dataNasc: '',
+                parentesco: 'Requerente',
+                profissao: 'Estudante',
+                renda: 0,
+              },
+            ],
     });
-    setFaixaDesejada(alunoAtual.faixaReembolso);
-    setEnviadoSucesso(false);
   }, [alunoAtual, form]);
+
+  const handleBuscarCep = async (cepDigitado?: string) => {
+    const cepAlvo = cepDigitado ?? form.getFieldValue('cep') ?? '';
+    const digits = String(cepAlvo).replace(/\D/g, '');
+    if (digits.length !== 8) return;
+
+    setBuscandoCep(true);
+    setAvisoCidadeCep(null);
+    try {
+      const res = await buscarEnderecoPorCep(digits);
+      if (!res.ok) {
+        message.warning(res.error || 'CEP não encontrado.');
+        return;
+      }
+      form.setFieldsValue({
+        ...(res.logradouro ? { endereco: res.logradouro } : {}),
+        ...(res.bairro ? { bairro: res.bairro } : {}),
+      });
+      if (res.localidade && res.localidade.toLowerCase() !== 'capivari') {
+        setAvisoCidadeCep(
+          `Este CEP pertence a ${res.localidade}/${res.uf}. Lembre-se que a Lei nº 5.103/2017 exige residência em Capivari/SP.`
+        );
+      } else {
+        message.success('Endereço preenchido automaticamente pelo CEP!');
+      }
+    } finally {
+      setBuscandoCep(false);
+    }
+  };
+
+  const handleUploadAnexo = async (
+    file: File,
+    tipo: 'residencia' | 'matricula' | 'complementar'
+  ) => {
+    setUploadingDoc(tipo);
+    const msgKey = `upload-${tipo}`;
+    message.loading({ content: `Enviando "${file.name}"...`, key: msgKey });
+    try {
+      const res = await uploadDocumentoTransporte(file, 'recadastro', alunoAtual.cpf || alunoAtual.id);
+      if (!res.ok || !res.url) {
+        message.error({ content: res.error || 'Falha ao enviar documento.', key: msgKey });
+        return false;
+      }
+      if (tipo === 'residencia') setDocResidenciaUrl(res.url);
+      if (tipo === 'matricula') setDocMatriculaUrl(res.url);
+      if (tipo === 'complementar') setDocComplementarUrl(res.url);
+      message.success({ content: `Documento "${file.name}" anexado com sucesso!`, key: msgKey });
+    } finally {
+      setUploadingDoc(null);
+    }
+    return false;
+  };
 
   const handleNext = async () => {
     try {
@@ -100,6 +204,21 @@ export const RecadastroFase1: React.FC = () => {
         ]);
       } else if (currentStep === 1) {
         await form.validateFields(['banco', 'agencia', 'conta', 'tipoChavePix', 'chavePix']);
+      } else if (currentStep === 2) {
+        if (faixaDesejada === '100%') {
+          const membros = (form.getFieldValue('membrosFamilia') || []) as MembroFamiliar[];
+          const validos = membros.filter((m) => m?.nomeCompleto?.trim());
+          if (validos.length === 0) {
+            message.error('Para a faixa de 100%, informe ao menos um membro da composição familiar (Anexo III).');
+            return;
+          }
+        }
+        if (!docResidenciaUrl || !docMatriculaUrl) {
+          message.warning(
+            'Anexe o Comprovante de Endereço e o Comprovante de Matrícula/Frequência antes de avançar.'
+          );
+          return;
+        }
       }
       setCurrentStep((prev) => prev + 1);
     } catch {
@@ -112,6 +231,10 @@ export const RecadastroFase1: React.FC = () => {
   };
 
   const handleFinalizar = async () => {
+    if (!janelaRecadastro.aberta) {
+      message.error(janelaRecadastro.motivo || 'O período de Cadastro/Recadastro está fechado.');
+      return;
+    }
     if (!leuLeiEDecreto) {
       message.error('É obrigatório ler e concordar com a Lei Municipal nº 5.103/2017 e o Decreto nº 6.892/2019.');
       return;
@@ -121,17 +244,29 @@ export const RecadastroFase1: React.FC = () => {
       return;
     }
 
+    setSubmetendo(true);
     try {
       const values = await form.validateFields();
-      atualizarCadastroAluno({
+      const res = await atualizarCadastroAluno({
         ...values,
         faixaReembolso: faixaDesejada,
+        comprovanteResidenciaUrl: docResidenciaUrl,
+        comprovanteMatriculaUrl: docMatriculaUrl,
+        declaracaoCustoUrl: docComplementarUrl,
         assinaturaFacial,
       });
+
+      if (!res.ok) {
+        message.error(res.error || 'Não foi possível salvar o requerimento no servidor. Tente novamente.');
+        return;
+      }
+
       message.success('Requerimento assinado facialmente e submetido com sucesso à SEMEC Capivari!');
       setEnviadoSucesso(true);
     } catch {
       message.error('Verifique o preenchimento de todos os requisitos do formulário.');
+    } finally {
+      setSubmetendo(false);
     }
   };
 
@@ -158,17 +293,9 @@ export const RecadastroFase1: React.FC = () => {
     }
   };
 
-  const dummyUploadProps = {
-    beforeUpload: (file: File) => {
-      message.success(`Documento "${file.name}" anexado.`);
-      return false;
-    },
-    maxCount: 1,
-  };
-
   return (
     <Card className="semec-card" style={{ padding: '8px 4px', marginBottom: 24 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: 24 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
         <div>
           <Title level={4} style={{ margin: 0, color: '#1F2421' }}>
             Requerimento de Ajuda de Custo (Anexo I / Anexo II e III)
@@ -187,6 +314,18 @@ export const RecadastroFase1: React.FC = () => {
           Baixar PDF Oficial ({faixaDesejada === '100%' ? 'Anexo II + III' : 'Anexo I'})
         </Button>
       </div>
+
+      <Alert
+        type={janelaRecadastro.aberta ? 'info' : 'error'}
+        showIcon
+        message={
+          janelaRecadastro.aberta
+            ? `Período de Cadastro/Recadastro aberto: ${dayjs(configPrazos.recadastroInicio).format('DD/MM/YYYY')} a ${dayjs(configPrazos.recadastroFim).format('DD/MM/YYYY')}`
+            : 'Período de Cadastro/Recadastro Fechado'
+        }
+        description={!janelaRecadastro.aberta ? janelaRecadastro.motivo : undefined}
+        style={{ marginBottom: 20, borderRadius: 6 }}
+      />
 
       <Steps
         current={currentStep}
@@ -269,9 +408,23 @@ export const RecadastroFase1: React.FC = () => {
               <Form.Item
                 name="cpf"
                 label="CPF nº"
-                rules={[{ required: true, message: 'Informe o CPF' }]}
+                rules={[
+                  { required: true, message: 'Informe o CPF' },
+                  {
+                    validator: (_, value) =>
+                      !value || validarCpf(value)
+                        ? Promise.resolve()
+                        : Promise.reject(new Error('CPF inválido. Verifique os dígitos.')),
+                  },
+                ]}
               >
-                <Input size="large" placeholder="000.000.000-00" style={{ borderRadius: 6 }} />
+                <Input
+                  size="large"
+                  placeholder="000.000.000-00"
+                  maxLength={14}
+                  style={{ borderRadius: 6 }}
+                  onChange={(e) => form.setFieldValue('cpf', formatarCpf(e.target.value))}
+                />
               </Form.Item>
 
               <Form.Item
@@ -279,21 +432,51 @@ export const RecadastroFase1: React.FC = () => {
                 label="Telefone / Celular"
                 rules={[{ required: true, message: 'Informe o telefone' }]}
               >
-                <Input size="large" placeholder="(19) 99999-9999" style={{ borderRadius: 6 }} />
+                <Input
+                  size="large"
+                  placeholder="(19) 99999-9999"
+                  maxLength={15}
+                  style={{ borderRadius: 6 }}
+                  onChange={(e) => form.setFieldValue('telefone', formatarTelefone(e.target.value))}
+                />
               </Form.Item>
             </div>
 
             <Form.Item
               name="email"
               label="E-mail"
-              rules={[{ required: true, message: 'Informe o e-mail' }]}
+              rules={[
+                { required: true, message: 'Informe o e-mail' },
+                { type: 'email', message: 'Informe um e-mail válido' },
+              ]}
             >
               <Input size="large" placeholder="estudante@email.com" style={{ borderRadius: 6 }} />
             </Form.Item>
 
             <Divider plain>Endereço Residencial em Capivari/SP</Divider>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1.5fr', gap: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16 }}>
+              <Form.Item
+                name="cep"
+                label="CEP (busca automática)"
+              >
+                <Input.Search
+                  size="large"
+                  placeholder="13360-000"
+                  maxLength={9}
+                  loading={buscandoCep}
+                  enterButton="Buscar"
+                  onSearch={(val) => void handleBuscarCep(val)}
+                  onChange={(e) => {
+                    const fmt = formatarCep(e.target.value);
+                    form.setFieldValue('cep', fmt);
+                    if (fmt.replace(/\D/g, '').length === 8) {
+                      void handleBuscarCep(fmt);
+                    }
+                  }}
+                />
+              </Form.Item>
+
               <Form.Item
                 name="endereco"
                 label="Rua / Avenida"
@@ -318,6 +501,15 @@ export const RecadastroFase1: React.FC = () => {
                 <Input size="large" placeholder="Ex: Centro" style={{ borderRadius: 6 }} />
               </Form.Item>
             </div>
+
+            {avisoCidadeCep && (
+              <Alert
+                type="warning"
+                showIcon
+                message={avisoCidadeCep}
+                style={{ marginBottom: 16, borderRadius: 6 }}
+              />
+            )}
 
             <Divider plain>Dados Acadêmicos</Divider>
 
@@ -353,8 +545,8 @@ export const RecadastroFase1: React.FC = () => {
             <Alert
               type="info"
               showIcon
-              message="Etapa 2: Conta Bancária Individual (Banco do Brasil)"
-              description="Conforme o requerimento oficial, o crédito da ajuda de custo é efetuado em conta bancária individual no Banco do Brasil."
+              message="Etapa 2: Conta Bancária Individual (Banco do Brasil) e Chave PIX"
+              description="Conforme o Art. 3º do Decreto nº 6.892/2019, o crédito da ajuda de custo é efetuado em conta bancária individual do estudante no Banco do Brasil."
               style={{ marginBottom: 20, borderRadius: 6, border: '1px solid #E6E0D4', background: '#F9F7F2' }}
             />
 
@@ -384,7 +576,7 @@ export const RecadastroFase1: React.FC = () => {
               </Form.Item>
             </div>
 
-            <Divider plain>Chave PIX (Opcional para controle interno)</Divider>
+            <Divider plain>Chave PIX do Titular (para conferência e repasse)</Divider>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
               <Form.Item
@@ -418,18 +610,18 @@ export const RecadastroFase1: React.FC = () => {
                 onChange={(e) => setFaixaDesejada(e.target.value)}
                 buttonStyle="solid"
                 size="large"
-                style={{ width: '100%', display: 'flex', gap: 14 }}
+                style={{ width: '100%', display: 'flex', gap: 14, flexWrap: 'wrap' }}
               >
-                <Radio.Button value="75%" style={{ flex: 1, textAlign: 'center', height: 'auto', padding: 14, borderRadius: 6 }}>
+                <Radio.Button value="75%" style={{ flex: 1, minWidth: 220, textAlign: 'center', height: 'auto', padding: 14, borderRadius: 6 }}>
                   <div style={{ fontWeight: 600 }}>Anexo I — Faixa de 75% (Art. 1º)</div>
                   <Text type="secondary" style={{ fontSize: 12 }}>
                     Requerimento padrão + Termo de Ciência
                   </Text>
                 </Radio.Button>
-                <Radio.Button value="100%" style={{ flex: 1, textAlign: 'center', height: 'auto', padding: 14, borderRadius: 6 }}>
+                <Radio.Button value="100%" style={{ flex: 1, minWidth: 220, textAlign: 'center', height: 'auto', padding: 14, borderRadius: 6 }}>
                   <div style={{ fontWeight: 600 }}>Anexo II + III — Faixa de 100% (Art. 2º)</div>
                   <Text type="secondary" style={{ fontSize: 12 }}>
-                    Inclui Declaração de Membros e Renda Familiar
+                    Renda familiar até 2,5 salários-mínimos (R$ {TETO_RENDA_FAIXA_100.toFixed(2)})
                   </Text>
                 </Radio.Button>
               </Radio.Group>
@@ -441,11 +633,27 @@ export const RecadastroFase1: React.FC = () => {
                 size="small"
                 style={{ marginBottom: 20, background: '#F9F7F2', borderColor: '#C99B53', borderRadius: 6 }}
                 title={
-                  <span style={{ color: '#1F2421', fontWeight: 700 }}>
-                    Anexo III — Declaração dos Membros e Renda Familiar
-                  </span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                    <span style={{ color: '#1F2421', fontWeight: 700 }}>
+                      Anexo III — Declaração dos Membros e Renda Familiar
+                    </span>
+                    <Tag color={excedeTeto100 ? 'error' : 'success'} style={{ margin: 0, fontWeight: 600 }}>
+                      Renda Total: R$ {somaRendaFamiliar.toFixed(2)} / Teto: R$ {TETO_RENDA_FAIXA_100.toFixed(2)}
+                    </Tag>
+                  </div>
                 }
               >
+                {excedeTeto100 && (
+                  <Alert
+                    type="warning"
+                    showIcon
+                    icon={<WarningOutlined />}
+                    message="Renda familiar acima do teto legal para Faixa 100%"
+                    description={`A soma declarada (R$ ${somaRendaFamiliar.toFixed(2)}) ultrapassa 2,5 salários-mínimos (ref. R$ ${SALARIO_MINIMO_ATUAL.toFixed(2)} x 2,5 = R$ ${TETO_RENDA_FAIXA_100.toFixed(2)}, Art. 2º da Lei nº 5.103/2017). A Comissão poderá enquadrar o pedido na faixa de 75%.`}
+                    style={{ marginBottom: 12, borderRadius: 6 }}
+                  />
+                )}
+
                 <Form.List name="membrosFamilia">
                   {(fields, { add, remove }) => (
                     <>
@@ -454,13 +662,18 @@ export const RecadastroFase1: React.FC = () => {
                           key={key}
                           style={{
                             display: 'grid',
-                            gridTemplateColumns: '2fr 1fr 1fr 1.2fr 1fr auto',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))',
                             gap: 8,
                             marginBottom: 8,
                             alignItems: 'center',
                           }}
                         >
-                          <Form.Item {...restField} name={[name, 'nomeCompleto']} style={{ marginBottom: 0 }}>
+                          <Form.Item
+                            {...restField}
+                            name={[name, 'nomeCompleto']}
+                            rules={[{ required: true, message: 'Informe o nome' }]}
+                            style={{ marginBottom: 0 }}
+                          >
                             <Input placeholder="Nome Completo" />
                           </Form.Item>
                           <Form.Item {...restField} name={[name, 'dataNasc']} style={{ marginBottom: 0 }}>
@@ -500,42 +713,110 @@ export const RecadastroFase1: React.FC = () => {
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
               <div>
-                <Text strong style={{ color: '#1F2421' }}>1. Comprovante de Endereço Atualizado</Text>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text strong style={{ color: '#1F2421' }}>1. Comprovante de Endereço *</Text>
+                  {docResidenciaUrl && <Tag color="success">Anexado</Tag>}
+                </div>
                 <Paragraph type="secondary" style={{ fontSize: 12, margin: '4px 0 8px' }}>
                   Conta recente de água, luz ou IPTU em Capivari/SP
                 </Paragraph>
-                <Upload.Dragger {...dummyUploadProps} style={{ padding: 14, background: '#F9F7F2', borderColor: '#E6E0D4', borderRadius: 6 }}>
+                <Upload.Dragger
+                  beforeUpload={(f) => handleUploadAnexo(f, 'residencia')}
+                  showUploadList={false}
+                  accept="image/*,.pdf"
+                  disabled={uploadingDoc === 'residencia'}
+                  style={{ padding: 14, background: '#F9F7F2', borderColor: docResidenciaUrl ? '#1B5E3A' : '#E6E0D4', borderRadius: 6 }}
+                >
                   <p className="ant-upload-drag-icon">
                     <InboxOutlined style={{ color: '#1B5E3A', fontSize: 28 }} />
                   </p>
-                  <p className="ant-upload-text" style={{ fontSize: 13 }}>Clique ou arraste</p>
+                  <p className="ant-upload-text" style={{ fontSize: 13 }}>
+                    {uploadingDoc === 'residencia' ? 'Enviando...' : docResidenciaUrl ? 'Substituir documento' : 'Clique ou arraste (PDF/Imagem)'}
+                  </p>
                 </Upload.Dragger>
+                {docResidenciaUrl && (
+                  <Button
+                    size="small"
+                    type="link"
+                    icon={<EyeOutlined />}
+                    onClick={() => window.open(docResidenciaUrl, '_blank')}
+                    style={{ padding: 0, marginTop: 4, color: '#1B5E3A' }}
+                  >
+                    Visualizar comprovante anexado
+                  </Button>
+                )}
               </div>
 
               <div>
-                <Text strong style={{ color: '#1F2421' }}>2. Comprovante de Matrícula / Frequência</Text>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text strong style={{ color: '#1F2421' }}>2. Matrícula / Frequência *</Text>
+                  {docMatriculaUrl && <Tag color="success">Anexado</Tag>}
+                </div>
                 <Paragraph type="secondary" style={{ fontSize: 12, margin: '4px 0 8px' }}>
                   Declaração da instituição de ensino
                 </Paragraph>
-                <Upload.Dragger {...dummyUploadProps} style={{ padding: 14, background: '#F9F7F2', borderColor: '#E6E0D4', borderRadius: 6 }}>
+                <Upload.Dragger
+                  beforeUpload={(f) => handleUploadAnexo(f, 'matricula')}
+                  showUploadList={false}
+                  accept="image/*,.pdf"
+                  disabled={uploadingDoc === 'matricula'}
+                  style={{ padding: 14, background: '#F9F7F2', borderColor: docMatriculaUrl ? '#1B5E3A' : '#E6E0D4', borderRadius: 6 }}
+                >
                   <p className="ant-upload-drag-icon">
                     <InboxOutlined style={{ color: '#1B5E3A', fontSize: 28 }} />
                   </p>
-                  <p className="ant-upload-text" style={{ fontSize: 13 }}>Clique ou arraste</p>
+                  <p className="ant-upload-text" style={{ fontSize: 13 }}>
+                    {uploadingDoc === 'matricula' ? 'Enviando...' : docMatriculaUrl ? 'Substituir documento' : 'Clique ou arraste (PDF/Imagem)'}
+                  </p>
                 </Upload.Dragger>
+                {docMatriculaUrl && (
+                  <Button
+                    size="small"
+                    type="link"
+                    icon={<EyeOutlined />}
+                    onClick={() => window.open(docMatriculaUrl, '_blank')}
+                    style={{ padding: 0, marginTop: 4, color: '#1B5E3A' }}
+                  >
+                    Visualizar declaração anexada
+                  </Button>
+                )}
               </div>
 
               <div>
-                <Text strong style={{ color: '#1F2421' }}>3. RG/CPF, Cartão BB e Certificado da Empresa</Text>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text strong style={{ color: '#1F2421' }}>
+                    3. {faixaDesejada === '100%' ? 'Comprovantes de Renda / RG' : 'RG/CPF, Cartão BB e Empresa'}
+                  </Text>
+                  {docComplementarUrl && <Tag color="success">Anexado</Tag>}
+                </div>
                 <Paragraph type="secondary" style={{ fontSize: 12, margin: '4px 0 8px' }}>
-                  Documentos previstos nas alíneas a, e, f
+                  Documentos previstos no Art. 3º do Decreto nº 6.892/2019
                 </Paragraph>
-                <Upload.Dragger {...dummyUploadProps} style={{ padding: 14, background: '#F9F7F2', borderColor: '#E6E0D4', borderRadius: 6 }}>
+                <Upload.Dragger
+                  beforeUpload={(f) => handleUploadAnexo(f, 'complementar')}
+                  showUploadList={false}
+                  accept="image/*,.pdf"
+                  disabled={uploadingDoc === 'complementar'}
+                  style={{ padding: 14, background: '#F9F7F2', borderColor: docComplementarUrl ? '#1B5E3A' : '#E6E0D4', borderRadius: 6 }}
+                >
                   <p className="ant-upload-drag-icon">
                     <InboxOutlined style={{ color: '#1B5E3A', fontSize: 28 }} />
                   </p>
-                  <p className="ant-upload-text" style={{ fontSize: 13 }}>Clique ou arraste</p>
+                  <p className="ant-upload-text" style={{ fontSize: 13 }}>
+                    {uploadingDoc === 'complementar' ? 'Enviando...' : docComplementarUrl ? 'Substituir documento' : 'Clique ou arraste (PDF/Imagem)'}
+                  </p>
                 </Upload.Dragger>
+                {docComplementarUrl && (
+                  <Button
+                    size="small"
+                    type="link"
+                    icon={<EyeOutlined />}
+                    onClick={() => window.open(docComplementarUrl, '_blank')}
+                    style={{ padding: 0, marginTop: 4, color: '#1B5E3A' }}
+                  >
+                    Visualizar anexo complementar
+                  </Button>
+                )}
               </div>
             </div>
           </div>
@@ -547,17 +828,20 @@ export const RecadastroFase1: React.FC = () => {
               showIcon
               icon={<BookOutlined />}
               message="Etapa 4: Leitura Obrigatória da Legislação Municipal e Assinatura Facial"
-              description="Tanto no primeiro cadastro quanto no recadastramento semestral, é obrigatória a leitura integral da Lei Municipal nº 5.103/2017 e do Decreto nº 6.892/2019, seguida da assinatura digital por reconhecimento facial."
+              description="Leia a Lei Municipal nº 5.103/2017 e abra também a aba do Decreto nº 6.892/2019 para liberar o aceite e a assinatura digital por reconhecimento facial."
               style={{ marginBottom: 18, borderRadius: 6, border: '1px solid #E6E0D4', background: '#F9F7F2' }}
             />
 
             <Tabs
               type="card"
               style={{ marginBottom: 16 }}
+              onChange={(key) => {
+                if (key === 'decreto') setAbriuDecreto(true);
+              }}
               items={[
                 {
                   key: 'lei',
-                  label: 'Lei Municipal nº 5.103/2017',
+                  label: '1. Lei Municipal nº 5.103/2017',
                   children: (
                     <div
                       style={{
@@ -579,7 +863,12 @@ export const RecadastroFase1: React.FC = () => {
                 },
                 {
                   key: 'decreto',
-                  label: 'Decreto Municipal nº 6.892/2019',
+                  label: (
+                    <span>
+                      2. Decreto Municipal nº 6.892/2019{' '}
+                      {abriuDecreto ? <Tag color="success" style={{ marginLeft: 4 }}>Lido</Tag> : <Tag color="warning" style={{ marginLeft: 4 }}>Abrir</Tag>}
+                    </span>
+                  ),
                   children: (
                     <div
                       style={{
@@ -611,18 +900,27 @@ export const RecadastroFase1: React.FC = () => {
                 marginBottom: 18,
               }}
             >
-              <Checkbox checked={leuLeiEDecreto} onChange={(e) => setLeuLeiEDecreto(e.target.checked)}>
+              <Checkbox
+                checked={leuLeiEDecreto}
+                disabled={!abriuDecreto}
+                onChange={(e) => setLeuLeiEDecreto(e.target.checked)}
+              >
                 <span style={{ fontSize: 13, color: '#1F2421' }}>
                   <strong>Declaro que li integralmente</strong> a <strong>Lei Municipal nº 5.103/2017</strong> e o{' '}
                   <strong>Decreto nº 6.892/2019</strong>, estando ciente das regras de frequência mínima (75%),
                   prazos semestrais e penalidades em caso de irregularidade ou desistência.
                 </span>
               </Checkbox>
+              {!abriuDecreto && (
+                <div style={{ fontSize: 12, color: '#C99B53', marginTop: 6, marginLeft: 24 }}>
+                  Clique na aba &quot;2. Decreto Municipal nº 6.892/2019&quot; acima para habilitar a confirmação.
+                </div>
+              )}
             </div>
 
             <AssinaturaFacialBox
-              cpfAluno={form.getFieldValue('cpf') || alunoAtual.cpf}
-              nomeAluno={form.getFieldValue('nome') || alunoAtual.nome}
+              cpfAluno={cpfWatch}
+              nomeAluno={nomeWatch}
               habilitado={leuLeiEDecreto}
               assinaturaAtual={assinaturaFacial}
               onAssinado={(res) => setAssinaturaFacial(res)}
@@ -659,7 +957,8 @@ export const RecadastroFase1: React.FC = () => {
                 <Button
                   type="primary"
                   size="large"
-                  disabled={!leuLeiEDecreto || !assinaturaFacial}
+                  loading={submetendo}
+                  disabled={!janelaRecadastro.aberta || !leuLeiEDecreto || !assinaturaFacial}
                   style={{ background: '#1B5E3A', borderColor: '#1B5E3A', borderRadius: 6, fontWeight: 600 }}
                   icon={<CheckCircleOutlined />}
                   onClick={handleFinalizar}

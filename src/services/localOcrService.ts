@@ -379,7 +379,7 @@ export function parseTextoOcrFiscal(texto: string, anoMesQr?: string) {
   // 2. Datas DD/MM/YYYY cruzadas com o anoMes do QR Code / Chave
   let dataIso: string | null = null;
   const matchAutorizacao = limpo.match(
-    /au[tl1i]oriza[cçl][aã][o0][^\d\n]{0,30}(\d{2})[\/.-](\d{2})[\/.-](20\d{2})/i
+    /au[tl1i]oriza[cçl][aã][o0][^\d\n]{0,30}(\d{2})[/.-](\d{2})[/.-](20\d{2})/i
   );
   if (matchAutorizacao) {
     const candAut = `${matchAutorizacao[3]}-${matchAutorizacao[2]}-${matchAutorizacao[1]}`;
@@ -389,7 +389,7 @@ export function parseTextoOcrFiscal(texto: string, anoMesQr?: string) {
   }
 
   const todasDatas: string[] = [];
-  const regexData = /(\d{2})[\/.-](\d{2})[\/.-](20\d{2})/g;
+  const regexData = /(\d{2})[/.-](\d{2})[/.-](20\d{2})/g;
   let mData: RegExpExecArray | null;
   while ((mData = regexData.exec(limpo)) !== null) {
     const dd = Number(mData[1]);
@@ -423,7 +423,7 @@ export function parseTextoOcrFiscal(texto: string, anoMesQr?: string) {
     /val[o0u]r\s*a\s*p[aáàãâ]g[aáàãâ]r[^\d\n]{0,90}(\d{1,5}[.,:]\d{2})/i,
     /(?:dinheiro|pix|d[eé]b[il1]to|cr[eé]d[il1]to|cart[aã]o)[^\d\n]{0,90}(\d{1,5}[.,:]\d{2})/i,
     /val[o0u]r\s*p[aáàãâ]go[^\d\n]{0,90}(\d{1,5}[.,:]\d{2})/i,
-    /val[o0u]r\s*[t1i\[][o0e][t1i][aá]l[^\d\n]{0,90}(\d{1,5}[.,:]\d{2})/i,
+    /val[o0u]r\s*[t1i[][o0e][t1i][aá]l[^\d\n]{0,90}(\d{1,5}[.,:]\d{2})/i,
     /tar[il1]fa[^\d\n]{0,90}(\d{1,5}[.,:]\d{2})/i,
     /total\s*(?:r\$)?[^\d\n]{0,60}(\d{1,5}[.,:]\d{2})/i,
   ];

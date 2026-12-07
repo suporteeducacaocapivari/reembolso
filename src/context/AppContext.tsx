@@ -1,68 +1,214 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import type { AlunoCadastro, ProtocoloMensal, CupomFiscalItem, FaixaReembolso, StatusRecadastro, StatusProtocolo } from '../types';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import type {
+  AlunoCadastro,
+  ProtocoloMensal,
+  CupomFiscalItem,
+  FaixaReembolso,
+  StatusRecadastro,
+  StatusProtocolo,
+  EmpresaTransporte,
+  ConfiguracaoPrazos,
+} from '../types';
 import { ALUNOS_MOCK, PROTOCOLOS_MOCK } from '../mocks/initialData';
 import { isSupabaseConfigured } from '../services/supabaseClient';
+import { useAuth } from './AuthContext';
 import {
   carregarAlunosDb,
   carregarProtocolosDb,
   salvarRecadastroDb,
+  fecharMesAlunoDb,
   julgarRecadastroDb,
   inserirProtocoloDb,
   julgarProtocoloDb,
+  carregarEmpresasDb,
+  salvarEmpresaDb,
+  removerEmpresaDb,
+  carregarConfigPrazosDb,
+  salvarConfigPrazosDb,
 } from '../services/databaseService';
+import dayjs from 'dayjs';
 
 interface AppContextType {
   // Perfil Atual
   perfil: 'ALUNO' | 'SECRETARIA';
   setPerfil: (p: 'ALUNO' | 'SECRETARIA') => void;
 
-  // Aluno Selecionado para simulação (se perfil ALUNO)
+  // Aluno Ativo (para ALUNO: sempre o próprio usuário; para DEV: selecionável)
   alunoAtual: AlunoCadastro;
   setAlunoAtualId: (id: string) => void;
   todosAlunos: AlunoCadastro[];
 
   // Operações de Aluno
-  atualizarCadastroAluno: (dados: Partial<AlunoCadastro>) => void;
-  submeterProtocoloMensal: (protocolo: Omit<ProtocoloMensal, 'id' | 'codigoHash' | 'dataEnvio' | 'historicoAuditoria'>) => ProtocoloMensal;
+  atualizarCadastroAluno: (
+    dados: Partial<AlunoCadastro>
+  ) => Promise<{ ok: boolean; error?: string }>;
+  fecharMesAluno: (mesReferencia: string) => Promise<void>;
+  submeterProtocoloMensal: (
+    protocolo: Omit<ProtocoloMensal, 'id' | 'codigoHash' | 'dataEnvio' | 'historicoAuditoria'>
+  ) => Promise<{ ok: boolean; protocolo?: ProtocoloMensal; error?: string }>;
 
-  // Cupons da Linha Circular em rascunho
-  cuponsRascunho: CupomFiscalItem[];
-  adicionarCupomRascunho: (cupom: CupomFiscalItem) => { sucesso: boolean; mensagem?: string };
-  removerCupomRascunho: (id: string) => void;
-  limparCuponsRascunho: () => void;
+  // Cupons da Linha Circular em rascunho (isolados por aluno + mês)
+  obterCuponsRascunho: (alunoId: string, mesReferencia: string) => CupomFiscalItem[];
+  adicionarCupomRascunho: (
+    alunoId: string,
+    mesReferencia: string,
+    cupom: CupomFiscalItem
+  ) => { sucesso: boolean; mensagem?: string };
+  removerCupomRascunho: (alunoId: string, mesReferencia: string, cupomId: string) => void;
+  limparCuponsRascunho: (alunoId: string, mesReferencia: string) => void;
   todasChavesUsadas: Set<string>;
 
   // Operações da Secretaria
   protocolos: ProtocoloMensal[];
-  julgarRecadastro: (alunoId: string, status: StatusRecadastro, faixa?: FaixaReembolso, motivo?: string) => void;
-  julgarProtocolo: (protocoloId: string, status: StatusProtocolo, motivo?: string) => void;
-  
+  empresasTransporte: EmpresaTransporte[];
+  configPrazos: ConfiguracaoPrazos;
+  atualizarConfigPrazos: (
+    novaConfig: ConfiguracaoPrazos
+  ) => Promise<{ ok: boolean; error?: string }>;
+  salvarEmpresaTransporte: (
+    empresa: Omit<EmpresaTransporte, 'id'> & { id?: string }
+  ) => Promise<{ ok: boolean; error?: string }>;
+  removerEmpresaTransporte: (id: string) => Promise<{ ok: boolean; error?: string }>;
+  julgarRecadastro: (
+    alunoId: string,
+    status: StatusRecadastro,
+    faixa?: FaixaReembolso,
+    motivo?: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  julgarProtocolo: (
+    protocoloId: string,
+    status: StatusProtocolo,
+    motivo?: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+
   // API Key do Gemini
   geminiApiKey: string;
   setGeminiApiKey: (key: string) => void;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
+const RASCUNHO_STORAGE_KEY = 'SEMEC_CUPONS_RASCUNHO_V2';
+const CONFIG_PRAZOS_STORAGE_KEY = 'SEMEC_CONFIG_PRAZOS_V1';
+
+const DEFAULT_CONFIG_PRAZOS: ConfiguracaoPrazos = {
+  recadastroAtivo: true,
+  recadastroInicio: dayjs().startOf('month').format('YYYY-MM-DD'),
+  recadastroFim: dayjs().add(60, 'day').format('YYYY-MM-DD'),
+  prestacaoAtiva: true,
+  prestacaoDiaInicio: 1,
+  prestacaoDiaLimite: 30,
+};
+
+function chaveRascunho(alunoId: string, mesReferencia: string): string {
+  return `${alunoId}__${mesReferencia}`;
+}
+
+function criarAlunoInicialParaUsuario(user: {
+  id: string;
+  nome: string;
+  email: string;
+  cpf?: string;
+}): AlunoCadastro {
+  return {
+    id: user.id,
+    userId: user.id,
+    tipoSolicitacao: 'CADASTRO',
+    nome: user.nome || 'Estudante',
+    rg: '',
+    cpf: user.cpf || '',
+    email: user.email || '',
+    telefone: '',
+    endereco: '',
+    numero: '',
+    bairro: '',
+    instituicao: '',
+    cidadeInstituicao: '',
+    curso: '',
+    banco: '001 - Banco do Brasil',
+    agencia: '',
+    conta: '',
+    chavePix: user.cpf || '',
+    tipoChavePix: 'CPF',
+    faixaReembolso: '75%',
+    status: 'PENDENTE_CORRECAO',
+    motivoPendencia:
+      'Complete e submeta seu Requerimento inicial (Fase 1) para análise e homologação da SEMEC.',
+    dataAtualizacao: new Date().toISOString(),
+    mesesFechados: [],
+  };
+}
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user } = useAuth();
   const [perfil, setPerfil] = useState<'ALUNO' | 'SECRETARIA'>('ALUNO');
-  
-  // Lista de Alunos e Aluno Ativo
+
+  // Lista de Alunos — não grava dados sensíveis em localStorage quando Supabase está ativo
   const [todosAlunos, setTodosAlunos] = useState<AlunoCadastro[]>(() => {
-    const saved = localStorage.getItem('APP_ALUNOS');
-    return saved ? JSON.parse(saved) : ALUNOS_MOCK;
+    if (isSupabaseConfigured) return [];
+    return ALUNOS_MOCK;
   });
 
-  const [alunoAtualId, setAlunoAtualId] = useState<string>(() => todosAlunos[0].id);
+  const [alunoAtualId, setAlunoAtualId] = useState<string>(() =>
+    isSupabaseConfigured ? '' : ALUNOS_MOCK[0]?.id || ''
+  );
 
   // Lista de Protocolos
   const [protocolos, setProtocolos] = useState<ProtocoloMensal[]>(() => {
-    const saved = localStorage.getItem('APP_PROTOCOLOS');
-    return saved ? JSON.parse(saved) : PROTOCOLOS_MOCK;
+    if (isSupabaseConfigured) return [];
+    return PROTOCOLOS_MOCK;
   });
 
-  // Cupons fiscais rascunho
-  const [cuponsRascunho, setCuponsRascunho] = useState<CupomFiscalItem[]>([]);
+  // Configurações de Calendário e Prazos (Admin)
+  const [configPrazos, setConfigPrazos] = useState<ConfiguracaoPrazos>(() => {
+    try {
+      const saved = localStorage.getItem(CONFIG_PRAZOS_STORAGE_KEY);
+      return saved ? { ...DEFAULT_CONFIG_PRAZOS, ...JSON.parse(saved) } : DEFAULT_CONFIG_PRAZOS;
+    } catch {
+      return DEFAULT_CONFIG_PRAZOS;
+    }
+  });
+
+  // Empresas Transportadoras Cadastradas (Art. 7º e 8º Decreto 6.892/2019)
+  const [empresasTransporte, setEmpresasTransporte] = useState<EmpresaTransporte[]>(() =>
+    isSupabaseConfigured
+      ? []
+      : [
+          {
+            id: 'emp-1',
+            razaoSocial: 'TransCapivari Fretamento Universitário Ltda',
+            cnpj: '12.345.678/0001-90',
+            registroArtesp: 'ARTESP-SP-44102',
+            validadeCrc: '2027-06-30',
+            status: 'REGULAR',
+          },
+          {
+            id: 'emp-2',
+            razaoSocial: 'Viação Rápido Capivari Transportes Ltda',
+            cnpj: '98.765.432/0001-10',
+            registroArtesp: 'ARTESP-SP-11890',
+            validadeCrc: '2027-03-31',
+            status: 'REGULAR',
+          },
+        ]
+  );
+
+  // Cupons fiscais em rascunho separados por `${alunoId}__${mesReferencia}` e persistidos em sessionStorage
+  const [rascunhosPorChave, setRascunhosPorChave] = useState<Record<string, CupomFiscalItem[]>>(() => {
+    try {
+      const saved = sessionStorage.getItem(RASCUNHO_STORAGE_KEY);
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(RASCUNHO_STORAGE_KEY, JSON.stringify(rascunhosPorChave));
+    } catch {
+      // ignora caso cota de sessionStorage exceda
+    }
+  }, [rascunhosPorChave]);
 
   // API Key Gemini
   const [geminiApiKey, setGeminiApiKeyState] = useState<string>(() => {
@@ -78,153 +224,375 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // Sincronização inicial com o Banco de Dados (se configurado via .env)
+  // Sincronização com o Banco de Dados ao autenticar
   useEffect(() => {
-    if (!isSupabaseConfigured) return;
+    if (!isSupabaseConfigured || !user) return;
+    let ativo = true;
+
     (async () => {
-      const [alunosDb, protocolosDb] = await Promise.all([
+      const [alunosDb, protocolosDb, empresasDb, configDb] = await Promise.all([
         carregarAlunosDb(),
         carregarProtocolosDb(),
+        carregarEmpresasDb(),
+        carregarConfigPrazosDb(),
       ]);
-      if (alunosDb && alunosDb.length > 0) {
+      if (!ativo) return;
+
+      if (alunosDb) {
         setTodosAlunos(alunosDb);
-        setAlunoAtualId(alunosDb[0].id);
+        if (user.role === 'DEV' && alunosDb.length > 0) {
+          setAlunoAtualId((prev) => prev || alunosDb[0].id);
+        }
       }
       if (protocolosDb) {
         setProtocolos(protocolosDb);
       }
+      if (empresasDb) {
+        setEmpresasTransporte(empresasDb);
+      }
+      if (configDb) {
+        setConfigPrazos(configDb);
+        try {
+          localStorage.setItem(CONFIG_PRAZOS_STORAGE_KEY, JSON.stringify(configDb));
+        } catch {
+          // ignora
+        }
+      }
     })();
+
+    return () => {
+      ativo = false;
+    };
+  }, [user]);
+
+  // Resolve o aluno ativo respeitando rigorosamente o isolamento de perfis
+  const alunoAtual: AlunoCadastro = useMemo(() => {
+    if (user && user.role === 'ALUNO') {
+      const meuRegistro = todosAlunos.find(
+        (a) =>
+          (a.userId && a.userId === user.id) ||
+          a.id === user.id ||
+          (a.email && a.email.toLowerCase() === user.email.toLowerCase())
+      );
+      return meuRegistro || criarAlunoInicialParaUsuario(user);
+    }
+
+    const selecionado = todosAlunos.find((a) => a.id === alunoAtualId);
+    if (selecionado) return selecionado;
+    if (todosAlunos.length > 0) return todosAlunos[0];
+    if (user) return criarAlunoInicialParaUsuario(user);
+    return ALUNOS_MOCK[0];
+  }, [user, todosAlunos, alunoAtualId]);
+
+  // Trava antifraude global: chaves de 44 dígitos de Cupons + Notas Fiscais (Fretado) + Rascunhos
+  const todasChavesUsadas = useMemo(() => {
+    const set = new Set<string>();
+    protocolos.forEach((p) => {
+      if (p.nfChaveAcesso) {
+        const limpa = p.nfChaveAcesso.replace(/\D/g, '');
+        if (limpa.length === 44) set.add(limpa);
+        else if (p.nfChaveAcesso.trim()) set.add(p.nfChaveAcesso.trim());
+      }
+      p.cupons?.forEach((c) => {
+        if (c.chaveAcesso) set.add(c.chaveAcesso.trim());
+      });
+    });
+    Object.values(rascunhosPorChave).forEach((lista) => {
+      lista.forEach((c) => {
+        if (c.chaveAcesso) set.add(c.chaveAcesso.trim());
+      });
+    });
+    return set;
+  }, [protocolos, rascunhosPorChave]);
+
+  // Atualizar cadastro do aluno (com await e retorno real do UUID do banco)
+  const atualizarCadastroAluno = useCallback(
+    async (dados: Partial<AlunoCadastro>): Promise<{ ok: boolean; error?: string }> => {
+      const atualizado: AlunoCadastro = {
+        ...alunoAtual,
+        ...dados,
+        userId: alunoAtual.userId || (user?.role === 'ALUNO' ? user.id : undefined),
+        status: 'EM_ANALISE',
+        dataAtualizacao: new Date().toISOString(),
+        motivoPendencia: undefined,
+      };
+
+      const res = await salvarRecadastroDb(atualizado);
+      if (!res.ok) {
+        return { ok: false, error: res.error };
+      }
+
+      const registroFinal: AlunoCadastro = {
+        ...atualizado,
+        id: res.id || atualizado.id,
+      };
+
+      setTodosAlunos((prev) => {
+        const existe = prev.some(
+          (a) => a.id === alunoAtual.id || a.id === registroFinal.id || a.cpf === registroFinal.cpf
+        );
+        if (existe) {
+          return prev.map((a) =>
+            a.id === alunoAtual.id || a.id === registroFinal.id || a.cpf === registroFinal.cpf
+              ? registroFinal
+              : a
+          );
+        }
+        return [registroFinal, ...prev];
+      });
+      setAlunoAtualId(registroFinal.id);
+      return { ok: true };
+    },
+    [alunoAtual, user]
+  );
+
+  // Fechar mês de referência (persistido no estado e no Supabase)
+  const fecharMesAluno = useCallback(
+    async (mesReferencia: string): Promise<void> => {
+      const atuais = alunoAtual.mesesFechados || [];
+      if (atuais.includes(mesReferencia)) return;
+      const novos = [...atuais, mesReferencia];
+
+      setTodosAlunos((prev) =>
+        prev.map((a) => (a.id === alunoAtual.id ? { ...a, mesesFechados: novos } : a))
+      );
+      await fecharMesAlunoDb(alunoAtual.id, novos);
+    },
+    [alunoAtual]
+  );
+
+  // Rascunhos de cupons por (alunoId, mesReferencia)
+  const obterCuponsRascunho = useCallback(
+    (alunoId: string, mesReferencia: string): CupomFiscalItem[] => {
+      return rascunhosPorChave[chaveRascunho(alunoId, mesReferencia)] || [];
+    },
+    [rascunhosPorChave]
+  );
+
+  const adicionarCupomRascunho = useCallback(
+    (
+      alunoId: string,
+      mesReferencia: string,
+      novoCupom: CupomFiscalItem
+    ): { sucesso: boolean; mensagem?: string } => {
+      const chave = novoCupom.chaveAcesso.trim();
+      if (todasChavesUsadas.has(chave)) {
+        return {
+          sucesso: false,
+          mensagem: `A chave de acesso "${chave}" já foi utilizada anteriormente em outro lote ou prestação de contas! Duplicidade detectada pela trava antifraude.`,
+        };
+      }
+      const k = chaveRascunho(alunoId, mesReferencia);
+      setRascunhosPorChave((prev) => ({
+        ...prev,
+        [k]: [...(prev[k] || []), novoCupom],
+      }));
+      return { sucesso: true };
+    },
+    [todasChavesUsadas]
+  );
+
+  const removerCupomRascunho = useCallback(
+    (alunoId: string, mesReferencia: string, cupomId: string) => {
+      const k = chaveRascunho(alunoId, mesReferencia);
+      setRascunhosPorChave((prev) => ({
+        ...prev,
+        [k]: (prev[k] || []).filter((c) => c.id !== cupomId),
+      }));
+    },
+    []
+  );
+
+  const limparCuponsRascunho = useCallback((alunoId: string, mesReferencia: string) => {
+    const k = chaveRascunho(alunoId, mesReferencia);
+    setRascunhosPorChave((prev) => {
+      const copia = { ...prev };
+      delete copia[k];
+      return copia;
+    });
   }, []);
 
-  useEffect(() => {
-    localStorage.setItem('APP_ALUNOS', JSON.stringify(todosAlunos));
-  }, [todosAlunos]);
+  // Submeter protocolo de reembolso mensal (com trava antifraude para NF e UUID real do banco)
+  const submeterProtocoloMensal = useCallback(
+    async (
+      dados: Omit<ProtocoloMensal, 'id' | 'codigoHash' | 'dataEnvio' | 'historicoAuditoria'>
+    ): Promise<{ ok: boolean; protocolo?: ProtocoloMensal; error?: string }> => {
+      if (dados.nfChaveAcesso) {
+        const chaveLimpa = dados.nfChaveAcesso.replace(/\D/g, '');
+        const chaveCheck = chaveLimpa.length === 44 ? chaveLimpa : dados.nfChaveAcesso.trim();
+        if (chaveCheck && todasChavesUsadas.has(chaveCheck)) {
+          return {
+            ok: false,
+            error: `Trava antifraude: a chave de acesso "${chaveCheck}" já foi utilizada em outro protocolo!`,
+          };
+        }
+      }
 
-  useEffect(() => {
-    localStorage.setItem('APP_PROTOCOLOS', JSON.stringify(protocolos));
-  }, [protocolos]);
-
-  const alunoAtual = todosAlunos.find((a) => a.id === alunoAtualId) || todosAlunos[0];
-
-  // Coleta todas as chaves de 44 dígitos já registradas para antifraude
-  const todasChavesUsadas = new Set<string>();
-  protocolos.forEach((p) => {
-    p.cupons?.forEach((c) => {
-      if (c.chaveAcesso) todasChavesUsadas.add(c.chaveAcesso.trim());
-    });
-  });
-  cuponsRascunho.forEach((c) => {
-    if (c.chaveAcesso) todasChavesUsadas.add(c.chaveAcesso.trim());
-  });
-
-  // Atualizar cadastro do aluno
-  const atualizarCadastroAluno = (dados: Partial<AlunoCadastro>) => {
-    const atualizado: AlunoCadastro = {
-      ...alunoAtual,
-      ...dados,
-      status: 'EM_ANALISE',
-      dataAtualizacao: new Date().toISOString(),
-      motivoPendencia: undefined,
-    };
-
-    setTodosAlunos((prev) => prev.map((a) => (a.id === alunoAtual.id ? atualizado : a)));
-    void salvarRecadastroDb(atualizado);
-  };
-
-  // Adicionar cupom em rascunho com trava antifraude
-  const adicionarCupomRascunho = (novoCupom: CupomFiscalItem): { sucesso: boolean; mensagem?: string } => {
-    const chave = novoCupom.chaveAcesso.trim();
-    if (todasChavesUsadas.has(chave)) {
-      return {
-        sucesso: false,
-        mensagem: `A chave de acesso "${chave}" já foi utilizada anteriormente em outro lote ou prestação de contas! Duplicidade detectada pela trava antifraude.`,
+      const hash = 'PROTO-' + Math.random().toString(36).substring(2, 8).toUpperCase();
+      const agora = new Date().toISOString();
+      const rascunho: ProtocoloMensal = {
+        ...dados,
+        id: 'prot-' + Date.now(),
+        codigoHash: hash,
+        dataEnvio: agora,
+        historicoAuditoria: [
+          {
+            data: agora,
+            autor: `${dados.alunoNome} (Aluno)`,
+            acao: 'Protocolo de prestação de contas submetido digitalmente',
+          },
+        ],
       };
-    }
-    setCuponsRascunho((prev) => [...prev, novoCupom]);
-    return { sucesso: true };
-  };
 
-  const removerCupomRascunho = (id: string) => {
-    setCuponsRascunho((prev) => prev.filter((c) => c.id !== id));
-  };
+      const res = await inserirProtocoloDb(rascunho);
+      if (!res.ok) {
+        return { ok: false, error: res.error };
+      }
 
-  const limparCuponsRascunho = () => {
-    setCuponsRascunho([]);
-  };
+      const salvo: ProtocoloMensal = {
+        ...rascunho,
+        id: res.id || rascunho.id,
+      };
 
-  // Submeter protocolo de reembolso mensal
-  const submeterProtocoloMensal = (
-    dados: Omit<ProtocoloMensal, 'id' | 'codigoHash' | 'dataEnvio' | 'historicoAuditoria'>
-  ): ProtocoloMensal => {
-    const hash = 'PROTO-' + Math.random().toString(36).substring(2, 8).toUpperCase();
-    const novo: ProtocoloMensal = {
-      ...dados,
-      id: 'prot-' + Date.now(),
-      codigoHash: hash,
-      dataEnvio: new Date().toISOString(),
-      historicoAuditoria: [
-        {
-          data: new Date().toISOString(),
-          autor: `${dados.alunoNome} (Aluno)`,
-          acao: 'Protocolo de prestação de contas submetido digitalmente',
-        },
-      ],
-    };
-
-    setProtocolos((prev) => [novo, ...prev]);
-    void inserirProtocoloDb(novo);
-    return novo;
-  };
+      setProtocolos((prev) => [salvo, ...prev]);
+      return { ok: true, protocolo: salvo };
+    },
+    [todasChavesUsadas]
+  );
 
   // Julgamento de recadastro (Secretaria)
-  const julgarRecadastro = (alunoId: string, status: StatusRecadastro, faixa?: FaixaReembolso, motivo?: string) => {
-    setTodosAlunos((prev) =>
-      prev.map((a) => {
-        if (a.id !== alunoId) return a;
-        return {
-          ...a,
-          status,
-          faixaReembolso: faixa || a.faixaReembolso,
-          motivoPendencia: status === 'PENDENTE_CORRECAO' ? motivo : undefined,
-          dataAtualizacao: new Date().toISOString(),
-        };
-      })
-    );
-    void julgarRecadastroDb(alunoId, status, faixa, motivo);
-  };
+  const julgarRecadastro = useCallback(
+    async (
+      alunoId: string,
+      status: StatusRecadastro,
+      faixa?: FaixaReembolso,
+      motivo?: string
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const res = await julgarRecadastroDb(alunoId, status, faixa, motivo);
+      if (!res.ok) return { ok: false, error: res.error };
+
+      setTodosAlunos((prev) =>
+        prev.map((a) => {
+          if (a.id !== alunoId) return a;
+          return {
+            ...a,
+            status,
+            faixaReembolso: faixa || a.faixaReembolso,
+            motivoPendencia:
+              status === 'PENDENTE_CORRECAO' || status === 'REPROVADO' ? motivo : undefined,
+            dataAtualizacao: new Date().toISOString(),
+          };
+        })
+      );
+      return { ok: true };
+    },
+    []
+  );
 
   // Julgamento de protocolo mensal (Secretaria)
-  const julgarProtocolo = (protocoloId: string, status: StatusProtocolo, motivo?: string) => {
-    const acaoTxt =
-      status === 'APROVADO_PAGAMENTO'
-        ? 'Aprovado para pagamento'
-        : status === 'PENDENTE_CORRECAO'
-        ? 'Devolvido com pendência de correção'
-        : 'Reprovado';
+  const julgarProtocolo = useCallback(
+    async (
+      protocoloId: string,
+      status: StatusProtocolo,
+      motivo?: string
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const acaoTxt =
+        status === 'APROVADO_PAGAMENTO'
+          ? 'Aprovado para pagamento'
+          : status === 'PENDENTE_CORRECAO'
+          ? 'Devolvido com pendência de correção'
+          : 'Reprovado / Indeferido';
 
-    setProtocolos((prev) =>
-      prev.map((p) => {
-        if (p.id !== protocoloId) return p;
+      const autorNome = user?.nome
+        ? `${user.nome} (SEMEC)`
+        : 'Secretaria de Transporte Escolar (Auditor)';
 
+      const res = await julgarProtocoloDb(protocoloId, status, acaoTxt, motivo, autorNome);
+      if (!res.ok) return { ok: false, error: res.error };
+
+      setProtocolos((prev) =>
+        prev.map((p) => {
+          if (p.id !== protocoloId) return p;
+
+          return {
+            ...p,
+            status,
+            motivoPendencia:
+              status === 'PENDENTE_CORRECAO' || status === 'REPROVADO' ? motivo : undefined,
+            dataJulgamento: new Date().toISOString(),
+            historicoAuditoria: [
+              ...p.historicoAuditoria,
+              {
+                data: new Date().toISOString(),
+                autor: autorNome,
+                acao: acaoTxt,
+                observacao: motivo,
+              },
+            ],
+          };
+        })
+      );
+      return { ok: true };
+    },
+    [user]
+  );
+
+  const salvarEmpresaTransporte = useCallback(
+    async (
+      empresa: Omit<EmpresaTransporte, 'id'> & { id?: string }
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const res = await salvarEmpresaDb(empresa);
+      if (!res.ok) return { ok: false, error: res.error };
+
+      const salva: EmpresaTransporte = {
+        ...empresa,
+        id: res.id || empresa.id || 'emp-' + Date.now(),
+      };
+      setEmpresasTransporte((prev) => {
+        const existe = prev.some((e) => e.id === salva.id || e.cnpj === salva.cnpj);
+        if (existe) {
+          return prev.map((e) => (e.id === salva.id || e.cnpj === salva.cnpj ? salva : e));
+        }
+        return [salva, ...prev];
+      });
+      return { ok: true };
+    },
+    []
+  );
+
+  const removerEmpresaTransporte = useCallback(
+    async (id: string): Promise<{ ok: boolean; error?: string }> => {
+      const res = await removerEmpresaDb(id);
+      if (!res.ok) return { ok: false, error: res.error };
+      setEmpresasTransporte((prev) => prev.filter((e) => e.id !== id));
+      return { ok: true };
+    },
+    []
+  );
+
+  const atualizarConfigPrazos = useCallback(
+    async (novaConfig: ConfiguracaoPrazos): Promise<{ ok: boolean; error?: string }> => {
+      const comTimestamp: ConfiguracaoPrazos = {
+        ...novaConfig,
+        atualizadoEm: new Date().toISOString(),
+      };
+      setConfigPrazos(comTimestamp);
+      try {
+        localStorage.setItem(CONFIG_PRAZOS_STORAGE_KEY, JSON.stringify(comTimestamp));
+      } catch {
+        // ignora
+      }
+      const res = await salvarConfigPrazosDb(comTimestamp);
+      if (!res.ok) {
         return {
-          ...p,
-          status,
-          motivoPendencia: status === 'PENDENTE_CORRECAO' ? motivo : undefined,
-          dataJulgamento: new Date().toISOString(),
-          historicoAuditoria: [
-            ...p.historicoAuditoria,
-            {
-              data: new Date().toISOString(),
-              autor: 'Secretaria de Transporte Escolar (Auditor)',
-              acao: acaoTxt,
-              observacao: motivo,
-            },
-          ],
+          ok: false,
+          error: `Salvo localmente, mas não sincronizou no Supabase: ${res.error}`,
         };
-      })
-    );
-    void julgarProtocoloDb(protocoloId, status, acaoTxt, motivo);
-  };
+      }
+      return { ok: true };
+    },
+    []
+  );
 
   return (
     <AppContext.Provider
@@ -235,13 +603,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setAlunoAtualId,
         todosAlunos,
         atualizarCadastroAluno,
+        fecharMesAluno,
         submeterProtocoloMensal,
-        cuponsRascunho,
+        obterCuponsRascunho,
         adicionarCupomRascunho,
         removerCupomRascunho,
         limparCuponsRascunho,
         todasChavesUsadas,
         protocolos,
+        empresasTransporte,
+        configPrazos,
+        atualizarConfigPrazos,
+        salvarEmpresaTransporte,
+        removerEmpresaTransporte,
         julgarRecadastro,
         julgarProtocolo,
         geminiApiKey,

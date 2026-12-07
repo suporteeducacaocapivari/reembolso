@@ -1,15 +1,39 @@
 import { supabase } from './supabaseClient';
+import { isUuid } from '../utils/validators';
 import type {
   AlunoCadastro,
   ProtocoloMensal,
   FaixaReembolso,
   StatusRecadastro,
   StatusProtocolo,
+  EmpresaTransporte,
+  ConfiguracaoPrazos,
 } from '../types';
 
+export interface DbActionResult {
+  ok: boolean;
+  id?: string;
+  error?: string;
+}
+
 function mapAlunoFromDb(row: any): AlunoCadastro {
+  const assinaturaFacial =
+    row.assinatura_facial_hash
+      ? {
+          fotoBase64: row.assinatura_facial_foto || '',
+          hashAssinatura: row.assinatura_facial_hash,
+          dataHora: row.assinatura_facial_data || row.updated_at || new Date().toISOString(),
+          scoreConfianca: Number(row.assinatura_facial_score ?? 0.96),
+          motor: (row.assinatura_facial_motor || 'BIOMETRIA_NAVEGADOR') as
+            | 'UNIFACE_API'
+            | 'BIOMETRIA_NAVEGADOR',
+          leuLeiEDecreto: Boolean(row.leu_lei_e_decreto ?? true),
+        }
+      : undefined;
+
   return {
     id: row.id,
+    userId: row.user_id || undefined,
     tipoSolicitacao: row.tipo_solicitacao || 'RECADASTRO',
     nome: row.nome,
     rg: row.rg || '',
@@ -27,13 +51,15 @@ function mapAlunoFromDb(row: any): AlunoCadastro {
     conta: row.conta || '',
     chavePix: row.chave_pix || '',
     tipoChavePix: row.tipo_chave_pix || 'CPF',
-    comprovanteResidenciaUrl: row.comprovante_residencia_url,
-    comprovanteMatriculaUrl: row.comprovante_matricula_url,
-    declaracaoCustoUrl: row.declaracao_custo_url,
+    comprovanteResidenciaUrl: row.comprovante_residencia_url || undefined,
+    comprovanteMatriculaUrl: row.comprovante_matricula_url || undefined,
+    declaracaoCustoUrl: row.declaracao_custo_url || undefined,
+    mesesFechados: Array.isArray(row.meses_fechados) ? row.meses_fechados : [],
     faixaReembolso: row.faixa_reembolso || '75%',
     status: row.status || 'EM_ANALISE',
     motivoPendencia: row.motivo_pendencia || undefined,
     dataAtualizacao: row.updated_at || row.created_at || new Date().toISOString(),
+    assinaturaFacial,
     membrosFamilia: (row.membros_familia || []).map((m: any) => ({
       nomeCompleto: m.nome_completo,
       dataNasc: m.data_nasc || '',
@@ -125,9 +151,10 @@ export async function carregarProtocolosDb(): Promise<ProtocoloMensal[] | null> 
   return (data || []).map(mapProtocoloFromDb);
 }
 
-export async function salvarRecadastroDb(aluno: AlunoCadastro): Promise<void> {
-  if (!supabase) return;
-  const payload = {
+export async function salvarRecadastroDb(aluno: AlunoCadastro): Promise<DbActionResult> {
+  if (!supabase) return { ok: true, id: aluno.id };
+
+  const basePayload: Record<string, unknown> = {
     tipo_solicitacao: aluno.tipoSolicitacao,
     nome: aluno.nome,
     rg: aluno.rg,
@@ -145,35 +172,84 @@ export async function salvarRecadastroDb(aluno: AlunoCadastro): Promise<void> {
     conta: aluno.conta,
     chave_pix: aluno.chavePix,
     tipo_chave_pix: aluno.tipoChavePix,
+    comprovante_residencia_url: aluno.comprovanteResidenciaUrl ?? null,
+    comprovante_matricula_url: aluno.comprovanteMatriculaUrl ?? null,
+    declaracao_custo_url: aluno.declaracaoCustoUrl ?? null,
     faixa_reembolso: aluno.faixaReembolso,
     status: aluno.status,
     motivo_pendencia: aluno.motivoPendencia ?? null,
   };
 
-  const { data, error } = await supabase
+  const extendedPayload: Record<string, unknown> = {
+    ...basePayload,
+    ...(aluno.userId && isUuid(aluno.userId) ? { user_id: aluno.userId } : {}),
+    ...(aluno.mesesFechados ? { meses_fechados: aluno.mesesFechados } : {}),
+    ...(aluno.assinaturaFacial
+      ? {
+          assinatura_facial_foto: aluno.assinaturaFacial.fotoBase64,
+          assinatura_facial_hash: aluno.assinaturaFacial.hashAssinatura,
+          assinatura_facial_data: aluno.assinaturaFacial.dataHora,
+          assinatura_facial_score: aluno.assinaturaFacial.scoreConfianca,
+          assinatura_facial_motor: aluno.assinaturaFacial.motor,
+          leu_lei_e_decreto: aluno.assinaturaFacial.leuLeiEDecreto,
+        }
+      : {}),
+  };
+
+  let { data, error } = await supabase
     .from('alunos')
-    .upsert(payload, { onConflict: 'cpf' })
+    .upsert(extendedPayload, { onConflict: 'cpf' })
     .select('id')
     .single();
 
-  if (error || !data) {
-    console.warn('Erro ao salvar aluno no banco:', error?.message);
-    return;
+  // Fallback compatível caso as novas colunas ainda não tenham sido migradas no banco
+  if (error && error.message.toLowerCase().includes('column')) {
+    const retry = await supabase
+      .from('alunos')
+      .upsert(basePayload, { onConflict: 'cpf' })
+      .select('id')
+      .single();
+    data = retry.data;
+    error = retry.error;
   }
 
-  if (aluno.membrosFamilia && aluno.membrosFamilia.length > 0) {
-    await supabase.from('membros_familia').delete().eq('aluno_id', data.id);
-    await supabase.from('membros_familia').insert(
-      aluno.membrosFamilia.map((m) => ({
-        aluno_id: data.id,
-        nome_completo: m.nomeCompleto,
-        data_nasc: m.dataNasc,
-        parentesco: m.parentesco,
-        profissao: m.profissao,
-        renda: m.renda,
-      }))
-    );
+  if (error || !data) {
+    console.warn('Erro ao salvar aluno no banco:', error?.message);
+    return { ok: false, error: error?.message || 'Erro ao salvar cadastro no banco de dados.' };
   }
+
+  if (aluno.membrosFamilia) {
+    await supabase.from('membros_familia').delete().eq('aluno_id', data.id);
+    const membrosValidos = aluno.membrosFamilia.filter((m) => m.nomeCompleto?.trim());
+    if (membrosValidos.length > 0) {
+      await supabase.from('membros_familia').insert(
+        membrosValidos.map((m) => ({
+          aluno_id: data.id,
+          nome_completo: m.nomeCompleto,
+          data_nasc: m.dataNasc,
+          parentesco: m.parentesco,
+          profissao: m.profissao,
+          renda: m.renda,
+        }))
+      );
+    }
+  }
+
+  return { ok: true, id: data.id };
+}
+
+export async function fecharMesAlunoDb(alunoId: string, mesesFechados: string[]): Promise<DbActionResult> {
+  if (!supabase || !isUuid(alunoId)) return { ok: true };
+  const { error } = await supabase
+    .from('alunos')
+    .update({ meses_fechados: mesesFechados })
+    .eq('id', alunoId);
+
+  if (error) {
+    console.warn('Aviso ao persistir meses_fechados no banco:', error.message);
+    return { ok: false, error: error.message };
+  }
+  return { ok: true };
 }
 
 export async function julgarRecadastroDb(
@@ -181,20 +257,33 @@ export async function julgarRecadastroDb(
   status: StatusRecadastro,
   faixa?: FaixaReembolso,
   motivo?: string
-): Promise<void> {
-  if (!supabase) return;
-  await supabase
+): Promise<DbActionResult> {
+  if (!supabase || !isUuid(alunoId)) return { ok: true };
+  const { error } = await supabase
     .from('alunos')
     .update({
       status,
       ...(faixa ? { faixa_reembolso: faixa } : {}),
-      motivo_pendencia: status === 'PENDENTE_CORRECAO' ? motivo ?? null : null,
+      motivo_pendencia: status === 'PENDENTE_CORRECAO' || status === 'REPROVADO' ? motivo ?? null : null,
     })
     .eq('id', alunoId);
+
+  if (error) {
+    console.warn('Erro ao julgar recadastro no banco:', error.message);
+    return { ok: false, error: error.message };
+  }
+  return { ok: true };
 }
 
-export async function inserirProtocoloDb(protocolo: ProtocoloMensal): Promise<void> {
-  if (!supabase) return;
+export async function inserirProtocoloDb(protocolo: ProtocoloMensal): Promise<DbActionResult> {
+  if (!supabase) return { ok: true, id: protocolo.id };
+
+  if (!isUuid(protocolo.alunoId)) {
+    return {
+      ok: false,
+      error: 'Cadastro do estudante ainda não sincronizado com o banco. Salve o recadastro primeiro.',
+    };
+  }
 
   const { data, error } = await supabase
     .from('protocolos_mensais')
@@ -231,11 +320,11 @@ export async function inserirProtocoloDb(protocolo: ProtocoloMensal): Promise<vo
 
   if (error || !data) {
     console.warn('Erro ao inserir protocolo no banco:', error?.message);
-    return;
+    return { ok: false, error: error?.message || 'Erro ao salvar protocolo no banco de dados.' };
   }
 
   if (protocolo.cupons && protocolo.cupons.length > 0) {
-    await supabase.from('cupons_fiscais').insert(
+    const { error: cupomErr } = await supabase.from('cupons_fiscais').insert(
       protocolo.cupons.map((c) => ({
         protocolo_id: data.id,
         chave_acesso: c.chaveAcesso,
@@ -249,6 +338,11 @@ export async function inserirProtocoloDb(protocolo: ProtocoloMensal): Promise<vo
         confianca: c.confianca,
       }))
     );
+
+    if (cupomErr) {
+      console.warn('Erro ao inserir cupons fiscais:', cupomErr.message);
+      return { ok: false, id: data.id, error: cupomErr.message };
+    }
   }
 
   if (protocolo.historicoAuditoria.length > 0) {
@@ -262,29 +356,140 @@ export async function inserirProtocoloDb(protocolo: ProtocoloMensal): Promise<vo
       }))
     );
   }
+
+  return { ok: true, id: data.id };
 }
 
 export async function julgarProtocoloDb(
   protocoloId: string,
   status: StatusProtocolo,
   acaoTxt: string,
-  motivo?: string
-): Promise<void> {
-  if (!supabase) return;
+  motivo?: string,
+  autor = 'Secretaria de Transporte Escolar (Auditor)'
+): Promise<DbActionResult> {
+  if (!supabase || !isUuid(protocoloId)) return { ok: true };
 
-  await supabase
+  const { error } = await supabase
     .from('protocolos_mensais')
     .update({
       status,
-      motivo_pendencia: status === 'PENDENTE_CORRECAO' ? motivo ?? null : null,
+      motivo_pendencia: status === 'PENDENTE_CORRECAO' || status === 'REPROVADO' ? motivo ?? null : null,
       data_julgamento: new Date().toISOString(),
     })
     .eq('id', protocoloId);
 
+  if (error) {
+    console.warn('Erro ao julgar protocolo no banco:', error.message);
+    return { ok: false, error: error.message };
+  }
+
   await supabase.from('auditoria_protocolos').insert({
     protocolo_id: protocoloId,
-    autor: 'Secretaria de Transporte Escolar (Auditor)',
+    autor,
     acao: acaoTxt,
     observacao: motivo ?? null,
   });
+
+  return { ok: true };
+}
+
+export async function carregarEmpresasDb(): Promise<EmpresaTransporte[] | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from('empresas_transporte')
+    .select('*')
+    .order('razao_social', { ascending: true });
+
+  if (error) {
+    console.warn('Erro ao carregar empresas transportadoras:', error.message);
+    return null;
+  }
+
+  return (data || []).map((row: any) => ({
+    id: row.id,
+    razaoSocial: row.razao_social,
+    cnpj: row.cnpj,
+    registroArtesp: row.registro_artesp || undefined,
+    validadeCrc: row.validade_crc || undefined,
+    status: row.status || 'REGULAR',
+    observacao: row.observacao || undefined,
+  }));
+}
+
+export async function salvarEmpresaDb(empresa: Omit<EmpresaTransporte, 'id'> & { id?: string }): Promise<DbActionResult> {
+  if (!supabase) return { ok: true, id: empresa.id || 'emp-' + Date.now() };
+
+  const payload = {
+    razao_social: empresa.razaoSocial,
+    cnpj: empresa.cnpj,
+    registro_artesp: empresa.registroArtesp ?? null,
+    validade_crc: empresa.validadeCrc ?? null,
+    status: empresa.status,
+    observacao: empresa.observacao ?? null,
+  };
+
+  const { data, error } = await supabase
+    .from('empresas_transporte')
+    .upsert(payload, { onConflict: 'cnpj' })
+    .select('id')
+    .single();
+
+  if (error || !data) {
+    console.warn('Erro ao salvar empresa transportadora:', error?.message);
+    return { ok: false, error: error?.message || 'Erro ao salvar empresa no banco.' };
+  }
+  return { ok: true, id: data.id };
+}
+
+export async function removerEmpresaDb(id: string): Promise<DbActionResult> {
+  if (!supabase || !isUuid(id)) return { ok: true };
+  const { error } = await supabase.from('empresas_transporte').delete().eq('id', id);
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+  return { ok: true };
+}
+
+export async function carregarConfigPrazosDb(): Promise<ConfiguracaoPrazos | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from('configuracoes_sistema')
+    .select('*')
+    .eq('id', 1)
+    .maybeSingle();
+
+  if (error || !data) return null;
+
+  return {
+    recadastroAtivo: Boolean(data.recadastro_ativo),
+    recadastroInicio: data.recadastro_inicio,
+    recadastroFim: data.recadastro_fim,
+    prestacaoAtiva: Boolean(data.prestacao_ativa),
+    prestacaoDiaInicio: Number(data.prestacao_dia_inicio ?? 1),
+    prestacaoDiaLimite: Number(data.prestacao_dia_limite ?? 30),
+    mensagemBloqueioRecadastro: data.mensagem_bloqueio_recadastro || undefined,
+    mensagemBloqueioPrestacao: data.mensagem_bloqueio_prestacao || undefined,
+    atualizadoEm: data.updated_at || undefined,
+  };
+}
+
+export async function salvarConfigPrazosDb(config: ConfiguracaoPrazos): Promise<DbActionResult> {
+  if (!supabase) return { ok: true };
+  const { error } = await supabase.from('configuracoes_sistema').upsert({
+    id: 1,
+    recadastro_ativo: config.recadastroAtivo,
+    recadastro_inicio: config.recadastroInicio,
+    recadastro_fim: config.recadastroFim,
+    prestacao_ativa: config.prestacaoAtiva,
+    prestacao_dia_inicio: config.prestacaoDiaInicio,
+    prestacao_dia_limite: config.prestacaoDiaLimite,
+    mensagem_bloqueio_recadastro: config.mensagemBloqueioRecadastro ?? null,
+    mensagem_bloqueio_prestacao: config.mensagemBloqueioPrestacao ?? null,
+  });
+
+  if (error) {
+    console.warn('Erro ao salvar configurações de prazos:', error.message);
+    return { ok: false, error: error.message };
+  }
+  return { ok: true };
 }

@@ -17,11 +17,11 @@ import {
   Alert,
   Collapse,
   Empty,
+  Checkbox,
 } from 'antd';
 import {
   ScanOutlined,
   DeleteOutlined,
-  SendOutlined,
   KeyOutlined,
   FileSearchOutlined,
   SafetyCertificateOutlined,
@@ -39,6 +39,7 @@ import dayjs from 'dayjs';
 import { useApp } from '../context/AppContext';
 import type { CupomFiscalItem, ProtocoloMensal } from '../types';
 import { analisarDocumentoTransporte } from '../services/geminiService';
+import { uploadDocumentoTransporte } from '../services/storageService';
 import { gerarPdfAnexoIV } from '../services/pdfService';
 import { QrCodeScannerModal } from './QrCodeScannerModal';
 import {
@@ -47,23 +48,32 @@ import {
   type DadosQrCodeFiscal,
 } from '../services/qrFiscalParser';
 import { consultarRazaoSocialPorCnpj } from '../services/localOcrService';
+import { formatarMesReferencia } from '../utils/validators';
 
 const { Title, Text, Paragraph } = Typography;
 
 interface Props {
   mesReferencia: string;
+  prazoBloqueado?: boolean;
+  motivoBloqueio?: string;
 }
 
-export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
+export const PrestacaoLinhaCircular: React.FC<Props> = ({
+  mesReferencia,
+  prazoBloqueado = false,
+  motivoBloqueio,
+}) => {
   const {
     alunoAtual,
     protocolos,
-    cuponsRascunho,
+    obterCuponsRascunho,
     adicionarCupomRascunho,
     removerCupomRascunho,
     limparCuponsRascunho,
     submeterProtocoloMensal,
   } = useApp();
+
+  const cuponsRascunho = obterCuponsRascunho(alunoAtual.id, mesReferencia);
 
   const [modalManualOpen, setModalManualOpen] = useState(false);
   const [modalQrOpen, setModalQrOpen] = useState(false);
@@ -72,11 +82,13 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
   const [dataManual, setDataManual] = useState<dayjs.Dayjs>(dayjs());
   const [valorManual, setValorManual] = useState<number | null>(7.5);
   const [loadingIa, setLoadingIa] = useState(false);
+  const [submetendo, setSubmetendo] = useState(false);
+  const [declarouVeracidade, setDeclarouVeracidade] = useState(false);
   const [modalSucesso, setModalSucesso] = useState(false);
   const [protocoloGerado, setProtocoloGerado] = useState<ProtocoloMensal | null>(null);
   const [paineisAbertos, setPaineisAbertos] = useState<string[]>([]);
 
-  // 1. Verifica se o mês já foi fechado (protocolado) pelo aluno
+  // Verifica se o mês já foi fechado (protocolado) pelo aluno
   const protocoloJaFechadoNoMes = protocolos.find(
     (p) =>
       p.alunoId === alunoAtual.id &&
@@ -84,60 +96,31 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
       p.tipoTransporte === 'LINHA_CIRCULAR'
   );
 
-  // 2. Verifica se o mês de referência já virou (é anterior ao mês atual do calendário)
-  const mesAtualCalendario = dayjs().format('YYYY-MM'); // ex: '2026-11'
-  const mesJaVirou = mesReferencia < mesAtualCalendario;
-  const mesBloqueado = Boolean(protocoloJaFechadoNoMes) || mesJaVirou;
-
-  // Fechamento automático quando o mês vira e ainda existem cupons em rascunho acumulados
-  React.useEffect(() => {
-    if (mesJaVirou && !protocoloJaFechadoNoMes && cuponsRascunho.length > 0) {
-      const soma = cuponsRascunho.reduce((acc, c) => acc + c.valor, 0);
-      const perc = alunoAtual.faixaReembolso === '100%' ? 1.0 : 0.75;
-      const reemb = Number((soma * perc).toFixed(2));
-
-      submeterProtocoloMensal({
-        alunoId: alunoAtual.id,
-        alunoNome: alunoAtual.nome,
-        alunoRg: alunoAtual.rg,
-        alunoCpf: alunoAtual.cpf,
-        alunoCurso: alunoAtual.curso,
-        alunoInstituicao: alunoAtual.instituicao,
-        alunoCidadeInstituicao: alunoAtual.cidadeInstituicao,
-        alunoChavePix: alunoAtual.chavePix,
-        mesReferencia,
-        tipoTransporte: 'LINHA_CIRCULAR',
-        status: 'PENDENTE_ANALISE',
-        faixaAplicada: alunoAtual.faixaReembolso,
-        empresaTransporte: cuponsRascunho[0]?.empresaEmissora || 'Linha Circular / Intermunicipal',
-        cupons: [...cuponsRascunho],
-        valorTotalComprovado: soma,
-        valorIndividualNf: soma,
-        valorReembolsoEstimado: reemb,
-        confiancaIa: 'ALTA',
-        declaracaoVeracidade: true,
-      });
-      limparCuponsRascunho();
-      message.info(`O mês ${mesReferencia} foi encerrado automaticamente na virada do mês e seu lote foi protocolado!`);
-    }
-  }, [mesJaVirou, protocoloJaFechadoNoMes, cuponsRascunho.length, mesReferencia]);
+  const mesBloqueado =
+    Boolean(protocoloJaFechadoNoMes) ||
+    Boolean(alunoAtual.mesesFechados?.includes(mesReferencia)) ||
+    prazoBloqueado;
 
   const totalGasto = cuponsRascunho.reduce((acc, c) => acc + c.valor, 0);
   const percentual = alunoAtual.faixaReembolso === '100%' ? 1.0 : 0.75;
   const totalReembolso = Number((totalGasto * percentual).toFixed(2));
 
-  // Upload de foto de 1 ou vários cupons diários (permite envio múltiplo!)
+  // Upload de foto de 1 ou vários cupons diários (com persistência real no Storage)
   const handleUploadCupom = async (file: File) => {
     setLoadingIa(true);
     const msgKey = 'cupom-ia-' + file.name;
     message.loading({
-      content: `Lendo cupom "${file.name}" (QR Code + OCR)...`,
+      content: `Enviando e lendo cupom "${file.name}" (QR Code + OCR)...`,
       key: msgKey,
     });
 
     try {
-      const previewUrl = URL.createObjectURL(file);
-      const extraido = await analisarDocumentoTransporte(file, 'CUPOM_FISCAL');
+      const [uploadRes, extraido] = await Promise.all([
+        uploadDocumentoTransporte(file, 'cupons', alunoAtual.cpf || alunoAtual.id),
+        analisarDocumentoTransporte(file, 'CUPOM_FISCAL'),
+      ]);
+
+      const fotoUrl = uploadRes.ok && uploadRes.url ? uploadRes.url : undefined;
 
       if (!extraido.chave_acesso_44_digitos) {
         message.warning({
@@ -164,12 +147,12 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
         numero: extraido.numero_documento || `Doc ${chave.slice(25, 34)}`,
         cnpjEmissor: extraido.cnpj_emissor,
         valor: extraido.valor_total,
-        comprovanteFotoUrl: previewUrl,
+        comprovanteFotoUrl: fotoUrl,
         comprovanteNome: file.name,
         confianca: extraido.confianca_leitura,
       };
 
-      const res = adicionarCupomRascunho(novoCupom);
+      const res = adicionarCupomRascunho(alunoAtual.id, mesReferencia, novoCupom);
       if (!res.sucesso) {
         message.error({
           content: res.mensagem || 'Trava antifraude: Chave de acesso duplicada!',
@@ -207,7 +190,7 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
       confianca: 'ALTA',
     };
 
-    const res = adicionarCupomRascunho(novoCupom);
+    const res = adicionarCupomRascunho(alunoAtual.id, mesReferencia, novoCupom);
     if (!res.sucesso) {
       message.error(res.mensagem);
     } else {
@@ -217,7 +200,6 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
   };
 
   const handleAdicionarChaveManual = async () => {
-    // Aceita colar tanto os 44 dígitos quanto o link inteiro do QR Code!
     const decodificado = decodificarQrCodeFiscal(urlQrManual || chaveManual);
     const limpa = decodificado?.chaveAcesso || chaveManual.replace(/\D/g, '');
 
@@ -250,7 +232,7 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
       confianca: 'ALTA',
     };
 
-    const res = adicionarCupomRascunho(novoCupom);
+    const res = adicionarCupomRascunho(alunoAtual.id, mesReferencia, novoCupom);
     if (!res.sucesso) {
       message.error(res.mensagem);
     } else {
@@ -262,9 +244,62 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
     }
   };
 
+  const handleFecharLote = async () => {
+    if (cuponsRascunho.length === 0) {
+      message.warning('Adicione ao menos 1 cupom fiscal diário antes de submeter o lote mensal.');
+      return;
+    }
+
+    setSubmetendo(true);
+    try {
+      const res = await submeterProtocoloMensal({
+        alunoId: alunoAtual.id,
+        alunoNome: alunoAtual.nome,
+        alunoRg: alunoAtual.rg,
+        alunoCpf: alunoAtual.cpf,
+        alunoCurso: alunoAtual.curso,
+        alunoInstituicao: alunoAtual.instituicao,
+        alunoCidadeInstituicao: alunoAtual.cidadeInstituicao,
+        alunoChavePix: alunoAtual.chavePix,
+        mesReferencia,
+        tipoTransporte: 'LINHA_CIRCULAR',
+        status: 'PENDENTE_ANALISE',
+        faixaAplicada: alunoAtual.faixaReembolso,
+        empresaTransporte: cuponsRascunho[0]?.empresaEmissora || 'Linha Circular / Intermunicipal',
+        cupons: [...cuponsRascunho],
+        valorTotalComprovado: totalGasto,
+        valorIndividualNf: totalGasto,
+        valorReembolsoEstimado: totalReembolso,
+        confiancaIa: 'ALTA',
+        declaracaoVeracidade: true,
+      });
+
+      if (!res.ok || !res.protocolo) {
+        message.error(res.error || 'Erro ao protocolar o lote de cupons.');
+        return;
+      }
+
+      limparCuponsRascunho(alunoAtual.id, mesReferencia);
+      setDeclarouVeracidade(false);
+      setProtocoloGerado(res.protocolo);
+      setModalSucesso(true);
+      confetti({
+        particleCount: 70,
+        spread: 70,
+        origin: { y: 0.6 },
+      });
+    } finally {
+      setSubmetendo(false);
+    }
+  };
+
   const confirmarEGerarCalculo = () => {
     if (cuponsRascunho.length === 0) {
       message.warning('Adicione ao menos 1 cupom fiscal diário antes de gerar o cálculo mensal.');
+      return;
+    }
+    if (!declarouVeracidade) {
+      message.error('Assinale o termo de veracidade antes de fechar e protocolar o lote.');
       return;
     }
 
@@ -282,7 +317,7 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
             type="warning"
             showIcon
             message="Atenção: Esta ação não pode ser desfeita!"
-            description={`Ao clicar em confirmar, o mês de referência ${mesReferencia} será fechado definitivamente e NÃO será possível reabri-lo para adicionar novos cupons diários.`}
+            description={`Ao confirmar, o mês de referência ${formatarMesReferencia(mesReferencia)} será protocolado definitivamente e NÃO será possível reabri-lo para adicionar novos cupons diários.`}
             style={{ marginBottom: 14, borderRadius: 6 }}
           />
           <div
@@ -307,51 +342,10 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
           </div>
         </div>
       ),
-      onOk: () => {
-        handleFecharLote();
-      },
+      onOk: () => handleFecharLote(),
     });
   };
 
-  const handleFecharLote = () => {
-    if (cuponsRascunho.length === 0) {
-      message.warning('Adicione ao menos 1 cupom fiscal diário antes de submeter o lote mensal.');
-      return;
-    }
-
-    const novo = submeterProtocoloMensal({
-      alunoId: alunoAtual.id,
-      alunoNome: alunoAtual.nome,
-      alunoRg: alunoAtual.rg,
-      alunoCpf: alunoAtual.cpf,
-      alunoCurso: alunoAtual.curso,
-      alunoInstituicao: alunoAtual.instituicao,
-      alunoCidadeInstituicao: alunoAtual.cidadeInstituicao,
-      alunoChavePix: alunoAtual.chavePix,
-      mesReferencia,
-      tipoTransporte: 'LINHA_CIRCULAR',
-      status: 'PENDENTE_ANALISE',
-      faixaAplicada: alunoAtual.faixaReembolso,
-      empresaTransporte: cuponsRascunho[0]?.empresaEmissora || 'Linha Circular / Intermunicipal',
-      cupons: [...cuponsRascunho],
-      valorTotalComprovado: totalGasto,
-      valorIndividualNf: totalGasto,
-      valorReembolsoEstimado: totalReembolso,
-      confiancaIa: 'ALTA',
-      declaracaoVeracidade: true,
-    });
-
-    limparCuponsRascunho();
-    setProtocoloGerado(novo);
-    setModalSucesso(true);
-    confetti({
-      particleCount: 70,
-      spread: 70,
-      origin: { y: 0.6 },
-    });
-  };
-
-  // Ordena cupons por data de emissão (cronológico diário do mês)
   const cuponsOrdenados = [...cuponsRascunho].sort((a, b) => a.dataEmissao.localeCompare(b.dataEmissao));
 
   const accordionItems = cuponsOrdenados.map((cupom, index) => {
@@ -404,7 +398,7 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
               title="Remover este cupom diário do lote?"
               onConfirm={(e) => {
                 e?.stopPropagation();
-                removerCupomRascunho(cupom.id);
+                removerCupomRascunho(alunoAtual.id, mesReferencia, cupom.id);
               }}
               onCancel={(e) => e?.stopPropagation()}
               okText="Remover"
@@ -509,10 +503,10 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
         >
           <div>
             <Title level={4} style={{ margin: 0, color: '#1F2421' }}>
-              Cupons Fiscais Diários do Mês ({mesReferencia})
+              Cupons Fiscais Diários — {formatarMesReferencia(mesReferencia)}
             </Title>
             <Text type="secondary" style={{ fontSize: 13 }}>
-              Adicione todos os bilhetes/cupons diários utilizados no mês. Clique em cada item abaixo (Accordion) para conferir o código do QR Code e validar a veracidade na SEFAZ.
+              Adicione todos os bilhetes/cupons diários utilizados no mês. Seus rascunhos ficam salvos por mês de referência até o fechamento do lote.
             </Text>
           </div>
 
@@ -550,7 +544,7 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
           </Space>
         </div>
 
-        {/* AVISO DE MÊS FECHADO (MANUALMENTE OU POR VIRADA DE MÊS) */}
+        {/* AVISO DE MÊS FECHADO */}
         {mesBloqueado && (
           <Alert
             type={protocoloJaFechadoNoMes ? 'success' : 'warning'}
@@ -558,13 +552,17 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
             icon={<LockOutlined />}
             message={
               protocoloJaFechadoNoMes
-                ? `Mês ${mesReferencia} fechado e protocolado (${protocoloJaFechadoNoMes.codigoHash})`
-                : `Mês ${mesReferencia} encerrado automaticamente pela virada do mês`
+                ? `Mês ${formatarMesReferencia(mesReferencia)} fechado e protocolado (${protocoloJaFechadoNoMes.codigoHash})`
+                : prazoBloqueado
+                ? 'Envio bloqueado pela janela de prazos da SEMEC'
+                : `Mês ${formatarMesReferencia(mesReferencia)} encerrado`
             }
             description={
               protocoloJaFechadoNoMes
-                ? `O cálculo consolidado deste mês já foi fechado (${protocoloJaFechadoNoMes.cupons?.length || 0} cupons somando R$ ${protocoloJaFechadoNoMes.valorTotalComprovado.toFixed(2)}) e não pode mais ser reaberto. Você pode baixar o Anexo IV consolidado abaixo.`
-                : `O período de envio para ${mesReferencia} encerrou automaticamente com a virada do calendário (${mesAtualCalendario}). Não é possível adicionar novos cupons em meses encerrados.`
+                ? `O cálculo consolidado deste mês já foi fechado (${protocoloJaFechadoNoMes.cupons?.length || 0} cupons somando R$ ${protocoloJaFechadoNoMes.valorTotalComprovado.toFixed(2)}) e não pode mais ser reaberto.`
+                : prazoBloqueado
+                ? motivoBloqueio || 'O período mensal de envio de cupons fiscais está fechado.'
+                : `Este mês de referência foi fechado pelo estudante. Não é possível adicionar novos cupons.`
             }
             action={
               protocoloJaFechadoNoMes ? (
@@ -586,7 +584,7 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
           />
         )}
 
-        {/* ACCORDION (COLLAPSE) DOS CUPONS DIÁRIOS DO MÊS */}
+        {/* ACCORDION DOS CUPONS DIÁRIOS */}
         {cuponsOrdenados.length === 0 ? (
           <div
             style={{
@@ -601,8 +599,8 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
               image={Empty.PRESENTED_IMAGE_SIMPLE}
               description={
                 <span style={{ color: '#59615C' }}>
-                  Nenhum cupom diário adicionado neste mês ainda. Use <strong>Ler QR Code</strong> ou{' '}
-                  <strong>Enviar Fotos dos Cupons</strong> para montar seu lote mensal!
+                  Nenhum cupom diário adicionado em <strong>{formatarMesReferencia(mesReferencia)}</strong> ainda. Use{' '}
+                  <strong>Ler QR Code</strong> ou <strong>Enviar Fotos dos Cupons</strong> para montar seu lote mensal!
                 </span>
               }
             />
@@ -617,6 +615,28 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
         )}
 
         <Divider style={{ margin: '20px 0' }} />
+
+        {/* TERMO DE VERACIDADE PARA LINHA CIRCULAR */}
+        {!mesBloqueado && cuponsRascunho.length > 0 && (
+          <div
+            style={{
+              background: '#FFFFFF',
+              padding: 12,
+              borderRadius: 6,
+              border: '1px solid #E6E0D4',
+              marginBottom: 14,
+            }}
+          >
+            <Checkbox
+              checked={declarouVeracidade}
+              onChange={(e) => setDeclarouVeracidade(e.target.checked)}
+            >
+              <span style={{ fontSize: 12, color: '#1F2421' }}>
+                <strong>Declaro sob as penas da lei</strong> que todos os bilhetes/cupons fiscais deste lote são autênticos e referentes exclusivamente ao meu deslocamento estudantil.
+              </span>
+            </Checkbox>
+          </div>
+        )}
 
         {/* RESUMO CONSOLIDADO DO LOTE MENSAL */}
         <div
@@ -657,6 +677,7 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
           <Button
             type="primary"
             size="large"
+            loading={submetendo}
             icon={<CalculatorOutlined />}
             disabled={cuponsRascunho.length === 0 || mesBloqueado}
             style={{ background: '#1B5E3A', borderColor: '#1B5E3A', height: 44, fontWeight: 600 }}
@@ -667,7 +688,7 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
         </div>
       </Card>
 
-      {/* MODAL LEITOR REAL DE QR CODE (CÂMERA / FOTO) */}
+      {/* MODAL LEITOR REAL DE QR CODE */}
       <QrCodeScannerModal
         open={modalQrOpen}
         onClose={() => setModalQrOpen(false)}
@@ -675,7 +696,7 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
         exigirValor={true}
       />
 
-      {/* MODAL INSERÇÃO MANUAL COM CÓDIGO QR CODE + CHAVE */}
+      {/* MODAL INSERÇÃO MANUAL */}
       <Modal
         title={
           <span style={{ fontFamily: "'Merriweather', serif", fontWeight: 700 }}>
@@ -745,7 +766,7 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
         </div>
       </Modal>
 
-      {/* MODAL SUCESSO LOTE COM TIMBRE OFICIAL */}
+      {/* MODAL SUCESSO LOTE */}
       <Modal
         open={modalSucesso}
         footer={null}
@@ -782,7 +803,7 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
           </div>
 
           <Paragraph style={{ margin: '8px 0 16px', color: '#59615C', fontSize: 13 }}>
-            O lote de cupons fiscais diários de <strong>{mesReferencia}</strong> foi consolidado e registrado sob guarda digital da SEMEC Capivari.
+            O lote de cupons fiscais diários de <strong>{formatarMesReferencia(mesReferencia)}</strong> foi consolidado e registrado sob guarda digital da SEMEC Capivari.
           </Paragraph>
 
           <div
@@ -799,21 +820,12 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
             <Text type="secondary" style={{ fontSize: 11, letterSpacing: '0.06em', textTransform: 'uppercase' }}>
               Código Autenticador / HASH do Lote
             </Text>
-            <div
-              style={{
-                fontSize: 20,
-                fontWeight: 700,
-                color: '#1B5E3A',
-                letterSpacing: 1.5,
-                margin: '6px 0',
-                fontFamily: 'monospace',
-              }}
-            >
+            <div style={{ fontSize: 20, fontWeight: 700, color: '#1B5E3A', letterSpacing: 1.5, margin: '6px 0', fontFamily: 'monospace' }}>
               {protocoloGerado?.codigoHash}
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-around', fontSize: 12, color: '#59615C', marginTop: 10 }}>
               <span>
-                <strong>Cupons Diários:</strong> {protocoloGerado?.cupons?.length || 0} bilhetes
+                <strong>Estudante:</strong> {protocoloGerado?.alunoNome}
               </span>
               <span>
                 <strong>Reembolso Estimado:</strong> R$ {protocoloGerado?.valorReembolsoEstimado.toFixed(2)}
@@ -824,15 +836,32 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({ mesReferencia }) => {
             </Text>
           </div>
 
-          <Button
-            type="primary"
-            size="large"
-            block
-            style={{ background: '#1B5E3A', borderColor: '#1B5E3A', height: 44, fontWeight: 600 }}
-            onClick={() => setModalSucesso(false)}
-          >
-            Concluir
-          </Button>
+          <Space direction="vertical" style={{ width: '100%' }}>
+            {protocoloGerado && (
+              <Button
+                icon={<FilePdfOutlined />}
+                size="large"
+                block
+                style={{ borderColor: '#1B5E3A', color: '#1B5E3A', fontWeight: 600 }}
+                onClick={() =>
+                  gerarPdfAnexoIV(protocoloGerado, alunoAtual)
+                    .then(() => message.success('Anexo IV baixado em PDF!'))
+                    .catch(() => message.error('Erro ao gerar PDF.'))
+                }
+              >
+                Baixar Anexo IV Consolidado (PDF)
+              </Button>
+            )}
+            <Button
+              type="primary"
+              size="large"
+              block
+              style={{ background: '#1B5E3A', borderColor: '#1B5E3A', height: 44, fontWeight: 600 }}
+              onClick={() => setModalSucesso(false)}
+            >
+              Concluir
+            </Button>
+          </Space>
         </div>
       </Modal>
     </div>

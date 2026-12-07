@@ -16,6 +16,30 @@ export type StatusProtocolo =
 
 export type TipoTransporte = 'FRETADO' | 'LINHA_CIRCULAR';
 
+export type StatusEmpresaTransporte = 'REGULAR' | 'SUSPENSA' | 'VENCIDA';
+
+export interface EmpresaTransporte {
+  id: string;
+  razaoSocial: string;
+  cnpj: string;
+  registroArtesp?: string;
+  validadeCrc?: string; // YYYY-MM-DD
+  status: StatusEmpresaTransporte;
+  observacao?: string;
+}
+
+export interface ConfiguracaoPrazos {
+  recadastroAtivo: boolean;
+  recadastroInicio: string; // YYYY-MM-DD
+  recadastroFim: string; // YYYY-MM-DD
+  prestacaoAtiva: boolean;
+  prestacaoDiaInicio: number; // 1..31
+  prestacaoDiaLimite: number; // 1..31 (Art. 4º Lei 5.103/2017: até dia 30)
+  mensagemBloqueioRecadastro?: string;
+  mensagemBloqueioPrestacao?: string;
+  atualizadoEm?: string;
+}
+
 export interface MembroFamiliar {
   nomeCompleto: string;
   dataNasc: string;
@@ -26,12 +50,14 @@ export interface MembroFamiliar {
 
 export interface AlunoCadastro {
   id: string;
+  userId?: string;
   tipoSolicitacao: TipoSolicitacao;
   nome: string;
   rg: string;
   cpf: string;
   email: string;
   telefone: string;
+  cep?: string;
   endereco: string;
   numero: string;
   bairro: string;
@@ -47,6 +73,7 @@ export interface AlunoCadastro {
   comprovanteResidenciaUrl?: string;
   comprovanteMatriculaUrl?: string;
   declaracaoCustoUrl?: string;
+  mesesFechados?: string[];
   faixaReembolso: FaixaReembolso;
   status: StatusRecadastro;
   motivoPendencia?: string;

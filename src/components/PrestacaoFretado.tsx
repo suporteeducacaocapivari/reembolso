@@ -11,13 +11,12 @@ import {
   Checkbox,
   message,
   Typography,
-  Divider,
   Tag,
   Alert,
   Modal,
-  Result,
   Space,
   Spin,
+  Select,
 } from 'antd';
 import {
   FilePdfOutlined,
@@ -26,37 +25,59 @@ import {
   SafetyCertificateOutlined,
   FileSearchOutlined,
   ExportOutlined,
+  LockOutlined,
 } from '@ant-design/icons';
 import confetti from 'canvas-confetti';
 import dayjs from 'dayjs';
 import { useApp } from '../context/AppContext';
 import { analisarDocumentoTransporte } from '../services/geminiService';
-import { gerarPdfAnexoIV } from '../services/pdfService';
+import { uploadDocumentoTransporte } from '../services/storageService';
 import { QrCodeScannerModal } from './QrCodeScannerModal';
 import { consultarRazaoSocialPorCnpj } from '../services/localOcrService';
 import { gerarUrlConsultaSefaz, type DadosQrCodeFiscal } from '../services/qrFiscalParser';
+import { formatarCnpj, formatarMesReferencia } from '../utils/validators';
 import type { DocumentoExtraidoGemini, ProtocoloMensal } from '../types';
 
 const { Title, Text, Paragraph } = Typography;
 
 interface Props {
   mesReferencia: string;
+  mesFechado?: boolean;
+  motivoBloqueio?: string;
 }
 
-export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
-  const { alunoAtual, submeterProtocoloMensal } = useApp();
+export const PrestacaoFretado: React.FC<Props> = ({
+  mesReferencia,
+  mesFechado = false,
+  motivoBloqueio,
+}) => {
+  const { alunoAtual, submeterProtocoloMensal, empresasTransporte } = useApp();
   const [form] = Form.useForm();
   const [loadingIa, setLoadingIa] = useState(false);
+  const [submetendo, setSubmetendo] = useState(false);
   const [dadosIa, setDadosIa] = useState<DocumentoExtraidoGemini | null>(null);
   const [arquivoFile, setArquivoFile] = useState<File | null>(null);
-  const [arquivoPreviewUrl, setArquivoPreviewUrl] = useState<string>('');
+  const [arquivoUrlPersistida, setArquivoUrlPersistida] = useState<string>('');
   const [valorTotal, setValorTotal] = useState<number>(0);
+  const [valorIndividual, setValorIndividual] = useState<number>(0);
   const [declarou, setDeclarou] = useState(false);
   const [protocoloGerado, setProtocoloGerado] = useState<ProtocoloMensal | null>(null);
   const [modalSucesso, setModalSucesso] = useState(false);
   const [modalQrOpen, setModalQrOpen] = useState(false);
   const [chaveOuQrAtual, setChaveOuQrAtual] = useState<string>('');
   const [urlVerificacaoAtual, setUrlVerificacaoAtual] = useState<string>('');
+
+  const dataEmissaoWatch = Form.useWatch('dataEmissao', form) as dayjs.Dayjs | undefined;
+  const cnpjWatch = (Form.useWatch('cnpj', form) as string | undefined) || '';
+  const mesEmissaoDivergente =
+    Boolean(dataEmissaoWatch) && dataEmissaoWatch?.format('YYYY-MM') !== mesReferencia;
+
+  const cnpjLimpoWatch = cnpjWatch.replace(/\D/g, '');
+  const empresaEncontrada =
+    cnpjLimpoWatch.length === 14
+      ? empresasTransporte.find((e) => e.cnpj.replace(/\D/g, '') === cnpjLimpoWatch)
+      : undefined;
+  const empresaIrregular = Boolean(empresaEncontrada && empresaEncontrada.status !== 'REGULAR');
 
   const handleQrDecodedFretado = async (dados: DadosQrCodeFiscal) => {
     const razao = dados.cnpjEmissor ? await consultarRazaoSocialPorCnpj(dados.cnpjEmissor) : '';
@@ -88,14 +109,26 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
     message.success(`Dados do QR Code (${dados.numeroDocumento}) preenchidos automaticamente!`);
   };
 
+  // Quando a NF for coletiva, o reembolso incide sobre o Valor Individual do estudante
+  const baseCalculo = valorIndividual > 0 ? valorIndividual : valorTotal;
   const percentualFaixa = alunoAtual.faixaReembolso === '100%' ? 1.0 : 0.75;
-  const valorEstimadoReembolso = Number((valorTotal * percentualFaixa).toFixed(2));
+  const valorEstimadoReembolso = Number((baseCalculo * percentualFaixa).toFixed(2));
 
   const handleProcessarDocumento = async (file: File) => {
     setLoadingIa(true);
-    message.loading({ content: 'Realizando leitura estruturada do documento fiscal...', key: 'doc-msg' });
+    message.loading({ content: 'Enviando arquivo e realizando leitura estruturada da NF...', key: 'doc-msg' });
     try {
-      const extraido = await analisarDocumentoTransporte(file, 'NF');
+      const [uploadRes, extraido] = await Promise.all([
+        uploadDocumentoTransporte(file, 'fretado', alunoAtual.cpf || alunoAtual.id),
+        analisarDocumentoTransporte(file, 'NF'),
+      ]);
+
+      if (uploadRes.ok && uploadRes.url) {
+        setArquivoUrlPersistida(uploadRes.url);
+      } else {
+        setArquivoUrlPersistida(URL.createObjectURL(file));
+      }
+
       setDadosIa(extraido);
       setValorTotal(extraido.valor_total);
       const chExtraida = extraido.chave_acesso_44_digitos || '';
@@ -114,12 +147,12 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
 
       if (extraido.origem_leitura === 'OCR_LOCAL_REAL') {
         message.success({
-          content: `Leitura real concluída (QR Code + OCR Local — confiança ${extraido.confianca_leitura}). Confira os campos preenchidos.`,
+          content: `Leitura concluída (QR Code + OCR Local — confiança ${extraido.confianca_leitura}). Confira os campos.`,
           key: 'doc-msg',
         });
       } else {
         message.success({
-          content: `Dados reais extraídos pelo Gemini (confiança ${extraido.confianca_leitura}). Confira os campos.`,
+          content: `Dados extraídos pelo Gemini (confiança ${extraido.confianca_leitura}). Confira os campos.`,
           key: 'doc-msg',
         });
       }
@@ -132,13 +165,27 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
 
   const handleCustomUpload = (file: File) => {
     setArquivoFile(file);
-    const objectUrl = URL.createObjectURL(file);
-    setArquivoPreviewUrl(objectUrl);
-    handleProcessarDocumento(file);
+    void handleProcessarDocumento(file);
     return false;
   };
 
+  const limparFormulario = () => {
+    form.resetFields();
+    setArquivoFile(null);
+    setArquivoUrlPersistida('');
+    setDadosIa(null);
+    setValorTotal(0);
+    setValorIndividual(0);
+    setDeclarou(false);
+    setChaveOuQrAtual('');
+    setUrlVerificacaoAtual('');
+  };
+
   const handleSubmit = async () => {
+    if (mesFechado) {
+      message.warning(`O mês ${formatarMesReferencia(mesReferencia)} já está fechado.`);
+      return;
+    }
     if (!arquivoFile && !dadosIa) {
       message.warning('Por favor, anexe a Nota Fiscal do serviço de transporte.');
       return;
@@ -148,9 +195,15 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
       return;
     }
 
+    setSubmetendo(true);
     try {
       const values = await form.validateFields();
-      const novoProtocolo = submeterProtocoloMensal({
+      const valTotalNum = Number(values.valorTotal);
+      const valIndivNum = Number(values.valorIndividual || 0);
+      const baseFinal = valIndivNum > 0 ? valIndivNum : valTotalNum;
+      const reembolsoFinal = Number((baseFinal * percentualFaixa).toFixed(2));
+
+      const res = await submeterProtocoloMensal({
         alunoId: alunoAtual.id,
         alunoNome: alunoAtual.nome,
         alunoRg: alunoAtual.rg,
@@ -172,15 +225,20 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
           (values.chaveQrCode ? gerarUrlConsultaSefaz(values.chaveQrCode) : undefined),
         nfDataEmissao: values.dataEmissao.format('YYYY-MM-DD'),
         nfArquivoNome: arquivoFile?.name || 'Nota_Fiscal.pdf',
-        nfArquivoUrl: arquivoPreviewUrl || 'https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=900&q=80',
-        valorTotalComprovado: Number(values.valorTotal),
-        valorIndividualNf: Number(values.valorIndividual || values.valorTotal),
-        valorReembolsoEstimado: valorEstimadoReembolso,
+        nfArquivoUrl: arquivoUrlPersistida || undefined,
+        valorTotalComprovado: baseFinal,
+        valorIndividualNf: valIndivNum > 0 ? valIndivNum : valTotalNum,
+        valorReembolsoEstimado: reembolsoFinal,
         confiancaIa: dadosIa?.confianca_leitura || 'ALTA',
         declaracaoVeracidade: true,
       });
 
-      setProtocoloGerado(novoProtocolo);
+      if (!res.ok || !res.protocolo) {
+        message.error(res.error || 'Não foi possível protocolar a Nota Fiscal.');
+        return;
+      }
+
+      setProtocoloGerado(res.protocolo);
       setModalSucesso(true);
       confetti({
         particleCount: 70,
@@ -189,6 +247,8 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
       });
     } catch {
       message.error('Preencha os campos obrigatórios da nota fiscal antes de enviar.');
+    } finally {
+      setSubmetendo(false);
     }
   };
 
@@ -200,9 +260,27 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
             Prestação de Contas — Transporte Fretado
           </Title>
           <Text type="secondary" style={{ fontSize: 13 }}>
-            Envie a Nota Fiscal de serviço de van, micro-ônibus ou ônibus referente a {mesReferencia}.
+            Envie a Nota Fiscal de serviço de van, micro-ônibus ou ônibus referente a {formatarMesReferencia(mesReferencia)}.
           </Text>
         </div>
+
+        {mesFechado && (
+          <Alert
+            type="warning"
+            showIcon
+            icon={<LockOutlined />}
+            message={
+              motivoBloqueio
+                ? 'Envio bloqueado pela janela de prazos'
+                : `Mês ${formatarMesReferencia(mesReferencia)} fechado`
+            }
+            description={
+              motivoBloqueio ||
+              'Este mês de referência já foi encerrado e consolidado. Não é possível enviar novas Notas Fiscais para este período.'
+            }
+            style={{ marginBottom: 20, borderRadius: 6 }}
+          />
+        )}
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 28 }}>
           {/* COLUNA ESQUERDA: DOCUMENTO & EXTRAÇÃO */}
@@ -213,6 +291,7 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
                 beforeUpload={handleCustomUpload}
                 showUploadList={false}
                 accept="image/*,.pdf"
+                disabled={mesFechado}
                 style={{ padding: 24, background: '#F9F7F2', borderColor: '#E6E0D4', borderRadius: 6 }}
               >
                 {loadingIa ? (
@@ -237,6 +316,7 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
               <Button
                 icon={<ScanOutlined />}
                 type="primary"
+                disabled={mesFechado}
                 style={{ background: '#1B5E3A', borderColor: '#1B5E3A' }}
                 onClick={() => setModalQrOpen(true)}
               >
@@ -249,15 +329,16 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
                     icon={<FileSearchOutlined />}
                     type="default"
                     loading={loadingIa}
+                    disabled={mesFechado}
                     style={{ borderColor: '#1B5E3A', color: '#1B5E3A' }}
-                    onClick={() => handleProcessarDocumento(arquivoFile)}
+                    onClick={() => void handleProcessarDocumento(arquivoFile)}
                   >
                     Extrair dados novamente
                   </Button>
-                  {arquivoPreviewUrl && (
+                  {arquivoUrlPersistida && (
                     <Button
                       icon={<EyeOutlined />}
-                      onClick={() => window.open(arquivoPreviewUrl, '_blank')}
+                      onClick={() => window.open(arquivoUrlPersistida, '_blank')}
                     >
                       Visualizar Anexo
                     </Button>
@@ -288,7 +369,7 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
                     </Tag>
                   </Space>
                 }
-                description="Os campos ao lado foram lidos diretamente da imagem enviada (sem dados fictícios). Confira os valores antes de assinar digitalmente."
+                description="Os campos ao lado foram lidos diretamente do arquivo enviado. Confira os valores antes de protocolar."
                 style={{
                   borderRadius: 6,
                   border: '1px solid #E6E0D4',
@@ -304,11 +385,45 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
             <Form
               form={form}
               layout="vertical"
+              disabled={mesFechado}
               style={{ marginTop: 12 }}
               onValuesChange={(_, all) => {
-                if (all.valorTotal) setValorTotal(Number(all.valorTotal));
+                setValorTotal(Number(all.valorTotal) || 0);
+                setValorIndividual(Number(all.valorIndividual) || 0);
               }}
             >
+              {empresasTransporte.length > 0 && (
+                <Form.Item label="Selecionar Empresa Cadastrada na Prefeitura (Opcional)">
+                  <Select
+                    allowClear
+                    placeholder="Escolha uma transportadora regular (Art. 7º Decreto 6.892/2019)..."
+                    onChange={(empresaId: string | undefined) => {
+                      const emp = empresasTransporte.find((e) => e.id === empresaId);
+                      if (emp) {
+                        form.setFieldsValue({
+                          empresaTransporte: emp.razaoSocial,
+                          cnpj: emp.cnpj,
+                        });
+                      }
+                    }}
+                    options={empresasTransporte.map((e) => ({
+                      value: e.id,
+                      label: `${e.razaoSocial} (${e.cnpj}) — ${e.status}`,
+                    }))}
+                  />
+                </Form.Item>
+              )}
+
+              {empresaIrregular && (
+                <Alert
+                  type="error"
+                  showIcon
+                  message={`Empresa com situação "${empresaEncontrada?.status}" na Prefeitura`}
+                  description="Conforme Art. 7º e 8º do Decreto nº 6.892/2019, o cancelamento ou suspensão do cadastro da transportadora impossibilita o reembolso."
+                  style={{ marginBottom: 14, borderRadius: 6 }}
+                />
+              )}
+
               <Form.Item
                 name="empresaTransporte"
                 label="Empresa de Transporte"
@@ -331,7 +446,12 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
                   label="CNPJ do Prestador"
                   rules={[{ required: true, message: 'Informe o CNPJ' }]}
                 >
-                  <Input placeholder="00.000.000/0000-00" style={{ borderRadius: 6 }} />
+                  <Input
+                    placeholder="00.000.000/0000-00"
+                    maxLength={18}
+                    style={{ borderRadius: 6 }}
+                    onChange={(e) => form.setFieldValue('cnpj', formatarCnpj(e.target.value))}
+                  />
                 </Form.Item>
               </div>
 
@@ -387,7 +507,7 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
                     precision={2}
                     decimalSeparator=","
                     step={0.1}
-                    min={0}
+                    min={0.01}
                     prefix="R$"
                     placeholder="0,00"
                     style={{ width: '100%', borderRadius: 6 }}
@@ -398,6 +518,7 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
                 <Form.Item
                   name="valorIndividual"
                   label="Valor INDIVIDUAL (R$)"
+                  tooltip="Preencha se a NF for coletiva e você pagou apenas a sua cota."
                 >
                   <InputNumber
                     precision={2}
@@ -407,9 +528,20 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
                     prefix="R$"
                     placeholder="Igual ao total"
                     style={{ width: '100%', borderRadius: 6 }}
+                    onChange={(val) => setValorIndividual(Number(val) || 0)}
                   />
                 </Form.Item>
               </div>
+
+              {mesEmissaoDivergente && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  message="Data de emissão difere do mês de referência selecionado"
+                  description={`A data informada (${dataEmissaoWatch?.format('MM/YYYY')}) não corresponde ao mês selecionado (${formatarMesReferencia(mesReferencia)}). Confira se selecionou o mês correto no topo.`}
+                  style={{ marginBottom: 14, borderRadius: 6 }}
+                />
+              )}
             </Form>
 
             {/* ESTIMATIVA INSTITUCIONAL */}
@@ -422,13 +554,13 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
                 background: '#FFFFFF',
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 4px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 4px', flexWrap: 'wrap', gap: 8 }}>
                 <div>
                   <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>
-                    Faixa de Enquadramento:
+                    Base de Cálculo ({valorIndividual > 0 ? 'Cota Individual' : 'Valor Total NF'}):
                   </Text>
                   <div style={{ fontWeight: 600, color: '#1F2421', fontSize: 13 }}>
-                    Faixa {alunoAtual.faixaReembolso} do Custo Total
+                    Faixa {alunoAtual.faixaReembolso} sobre R$ {baseCalculo.toFixed(2)}
                   </div>
                 </div>
                 <Statistic
@@ -451,7 +583,7 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
                 marginBottom: 20,
               }}
             >
-              <Checkbox checked={declarou} onChange={(e) => setDeclarou(e.target.checked)}>
+              <Checkbox checked={declarou} disabled={mesFechado} onChange={(e) => setDeclarou(e.target.checked)}>
                 <span style={{ fontSize: 12, color: '#1F2421', lineHeight: 1.5 }}>
                   <strong>Declaro sob as penas da lei</strong> a veracidade e autenticidade dos dados fiscais
                   prestados para fins de reembolso público junto à Secretaria Municipal da Educação de Capivari.
@@ -463,9 +595,11 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
               type="primary"
               size="large"
               block
+              loading={submetendo}
+              disabled={mesFechado}
               icon={<SafetyCertificateOutlined />}
               style={{ background: '#1B5E3A', borderColor: '#1B5E3A', height: 46, fontWeight: 600 }}
-              onClick={handleSubmit}
+              onClick={() => void handleSubmit()}
             >
               Gerar Protocolo Digital e Submeter
             </Button>
@@ -487,16 +621,12 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
         footer={null}
         onCancel={() => {
           setModalSucesso(false);
-          form.resetFields();
-          setArquivoFile(null);
-          setValorTotal(0);
-          setDeclarou(false);
+          limparFormulario();
         }}
         centered
         width={540}
       >
         <div style={{ textAlign: 'center', paddingTop: 8 }}>
-          {/* TIMBRE OFICIAL DA SEMEC CAPIVARI */}
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: 12 }}>
             <img
               src="/SEMEC_400x416.png"
@@ -508,7 +638,6 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
                 marginBottom: 8,
               }}
             />
-            {/* Filete decorativo dourado institucional */}
             <div style={{ width: 80, height: 2, backgroundColor: '#C99B53', marginBottom: 8 }} />
             <div
               style={{
@@ -526,7 +655,7 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
           </div>
 
           <Paragraph style={{ margin: '8px 0 16px', color: '#59615C', fontSize: 13 }}>
-            A prestação de contas de <strong>{mesReferencia}</strong> (Transporte Fretado) foi protocolada e registrada sob guarda digital da SEMEC Capivari.
+            A prestação de contas de <strong>{formatarMesReferencia(mesReferencia)}</strong> (Transporte Fretado) foi protocolada e registrada sob guarda digital da SEMEC Capivari.
           </Paragraph>
 
           <div
@@ -566,12 +695,7 @@ export const PrestacaoFretado: React.FC<Props> = ({ mesReferencia }) => {
             style={{ background: '#1B5E3A', borderColor: '#1B5E3A', height: 44, fontWeight: 600 }}
             onClick={() => {
               setModalSucesso(false);
-              form.resetFields();
-              setArquivoFile(null);
-              setValorTotal(0);
-              setDeclarou(false);
-              setChaveOuQrAtual('');
-              setUrlVerificacaoAtual('');
+              limparFormulario();
             }}
           >
             Concluir

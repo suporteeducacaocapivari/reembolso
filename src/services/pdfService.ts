@@ -59,7 +59,6 @@ export async function gerarPdfRequerimento(aluno: AlunoCadastro): Promise<void> 
 
   const pages = pdfDoc.getPages();
   const page1 = pages[0];
-  const { height: h1 } = page1.getSize();
 
   const drawText = (
     page: typeof page1,
@@ -80,96 +79,105 @@ export async function gerarPdfRequerimento(aluno: AlunoCadastro): Promise<void> 
     });
   };
 
-  // ================= PÁGINA 1: ANEXO I (75%) ou ANEXO II (100%) =================
-  // Checkbox Cadastro / Recadastro
-  if (aluno.tipoSolicitacao === 'CADASTRO') {
-    drawText(page1, 'X', 74, 84, 11, true);
-  } else {
-    drawText(page1, 'X', 74, 102, 11, true);
-  }
-
-  // Eu, [NOME]
-  drawText(page1, aluno.nome, 100, 211, 10.5, true);
-  // RG nº [RG], CPF nº [CPF]
-  drawText(page1, aluno.rg, 100, 232, 10);
-  drawText(page1, aluno.cpf, 305, 232, 10);
-  // residente em Capivari/SP, na [ENDEREÇO] nº [NUMERO]
-  drawText(page1, aluno.endereco, 168, 253, 10);
-  drawText(page1, aluno.numero, 492, 253, 10);
-  // Bairro [BAIRRO]
-  drawText(page1, aluno.bairro, 100, 274, 10);
-  // curso de [CURSO]
-  drawText(page1, aluno.curso, 100, 295, 10);
-  // na Instituição de Ensino [INSTITUICAO]
-  drawText(page1, aluno.instituicao, 85, 316, 10);
-  // na cidade de [CIDADE]
-  drawText(page1, aluno.cidadeInstituicao, 100, 338, 10);
-
-  // Banco do Brasil, Ag [AGENCIA], conta nº [CONTA]
-  const yBanco = is100 ? 396 : 408;
-  drawText(page1, aluno.agencia, 355, yBanco, 10);
-  drawText(page1, aluno.conta, 128, yBanco + 19, 10);
-
-  // Data: Capivari, [DIA] de [MÊS] de [ANO]
   const agora = dayjs();
   const dia = agora.format('DD');
   const mesNome = MESES_PT[agora.month()];
   const ano = agora.format('YYYY');
+  const dataFormatada = agora.format('DD/MM/YYYY');
 
-  const yData = is100 ? 635 : 624;
-  drawText(page1, dia, 128, yData, 10);
-  drawText(page1, mesNome, 185, yData, 10);
-  drawText(page1, ano, 305, yData, 10);
+  if (!is100) {
+    // ================= PÁGINA 1: ANEXO I (75%) =================
+    if (aluno.tipoSolicitacao === 'CADASTRO') {
+      drawText(page1, 'X', 79, 80, 11, true);
+    } else {
+      drawText(page1, 'X', 79, 98, 11, true);
+    }
 
-  // Telefone / Celular e Email
-  const yTel = is100 ? 696 : 684;
-  drawText(page1, aluno.telefone, 165, yTel, 10);
-  drawText(page1, aluno.email, 165, yTel + 15, 10);
+    drawText(page1, aluno.nome, 100, 199, 10.5, true);
+    drawText(page1, aluno.rg, 102, 219, 10);
+    drawText(page1, aluno.cpf, 305, 219, 10);
+    drawText(page1, aluno.endereco, 170, 239, 10);
+    drawText(page1, aluno.numero, 502, 239, 10);
+    drawText(page1, aluno.bairro, 102, 259, 10);
+    drawText(page1, aluno.curso, 102, 279, 10);
+    drawText(page1, aluno.instituicao, 86, 299, 10);
+    drawText(page1, aluno.cidadeInstituicao, 102, 320, 10);
 
-  // ================= PÁGINA 2: TERMO DE CIÊNCIA =================
-  if (pages.length >= 2) {
-    const page2 = pages[1];
-    const dataFormatada = agora.format('DD/MM/YYYY');
-    // Campo Data no final do Termo de Ciência
-    drawText(page2, dataFormatada, 442, 725, 10);
-  }
+    drawText(page1, aluno.agencia, 355, 389, 10);
+    drawText(page1, aluno.conta, 128, 408, 10);
 
-  // ================= PÁGINA 3: ANEXO III (DECLARAÇÃO MEMBROS E RENDA - SOMENTE 100%) =================
-  if (is100 && pages.length >= 3) {
-    const page3 = pages[2];
-    // Eu, [NOME]
-    drawText(page3, aluno.nome, 86, 150, 10, true);
-    // RG [RG]
-    drawText(page3, aluno.rg, 86, 164, 10);
-    // curso de [CURSO], na cidade de [CIDADE] /SP
-    drawText(page3, aluno.curso, 75, 178, 10);
-    drawText(page3, aluno.cidadeInstituicao, 345, 178, 10);
+    drawText(page1, dia, 138, 585, 10);
+    drawText(page1, mesNome, 195, 585, 10);
+    drawText(page1, ano, 310, 585, 10);
 
-    // Tabela de Membros da Família (até 16 linhas disponíveis no modelo)
-    const membros = aluno.membrosFamilia || [];
-    const startY = 247;
-    const rowHeight = 14.3;
+    drawText(page1, aluno.telefone, 165, 646, 10);
+    drawText(page1, aluno.email, 165, 661, 10);
 
-    membros.slice(0, 16).forEach((m, index) => {
-      const y = startY + index * rowHeight;
-      drawText(page3, m.nomeCompleto, 68, y, 8.5);
-      drawText(page3, m.dataNasc, 206, y, 8.5);
-      drawText(page3, m.parentesco, 260, y, 8.5);
-      drawText(page3, m.profissao, 348, y, 8.5);
-      drawText(page3, `R$ ${formatCurrency(m.renda)}`, 440, y, 8.5);
-    });
+    // ================= PÁGINA 2: TERMO DE CIÊNCIA (75%) =================
+    if (pages.length >= 2) {
+      drawText(pages[1], dataFormatada, 455, 684, 10);
+    }
+  } else {
+    // ================= PÁGINA 1: ANEXO II (100%) =================
+    if (aluno.tipoSolicitacao === 'CADASTRO') {
+      drawText(page1, 'X', 74, 65, 11, true);
+    } else {
+      drawText(page1, 'X', 74, 83, 11, true);
+    }
 
-    // Checkbox Declaro, sob as penas da Lei
-    drawText(page3, 'X', 72, 507, 10, true);
+    drawText(page1, aluno.nome, 100, 186, 10.5, true);
+    drawText(page1, aluno.rg, 102, 206, 10);
+    drawText(page1, aluno.cpf, 305, 206, 10);
+    drawText(page1, aluno.endereco, 170, 226, 10);
+    drawText(page1, aluno.numero, 502, 226, 10);
+    drawText(page1, aluno.bairro, 102, 246, 10);
+    drawText(page1, aluno.curso, 102, 266, 10);
+    drawText(page1, aluno.instituicao, 86, 286, 10);
+    drawText(page1, aluno.cidadeInstituicao, 102, 307, 10);
 
-    // Capivari, [DIA] de [MÊS] de [ANO]
-    drawText(page3, dia, 122, 577, 10);
-    drawText(page3, mesNome, 180, 577, 10);
-    drawText(page3, ano, 300, 577, 10);
+    drawText(page1, aluno.agencia, 355, 376, 10);
+    drawText(page1, aluno.conta, 128, 395, 10);
 
-    // RG e CPF abaixo da data
-    drawText(page3, aluno.rg, 95, 628, 10);
-    drawText(page3, aluno.cpf, 95, 654, 10);
+    drawText(page1, dia, 138, 597, 10);
+    drawText(page1, mesNome, 195, 597, 10);
+    drawText(page1, ano, 310, 597, 10);
+
+    drawText(page1, aluno.telefone, 165, 659, 10);
+    drawText(page1, aluno.email, 165, 674, 10);
+
+    // ================= PÁGINA 2: TERMO DE CIÊNCIA (100%) =================
+    if (pages.length >= 2) {
+      drawText(pages[1], dataFormatada, 455, 695, 10);
+    }
+
+    // ================= PÁGINA 3: ANEXO III (DECLARAÇÃO MEMBROS E RENDA) =================
+    if (pages.length >= 3) {
+      const page3 = pages[2];
+      drawText(page3, aluno.nome, 86, 142, 10, true);
+      drawText(page3, aluno.rg, 86, 155, 10);
+      drawText(page3, aluno.curso, 75, 169, 10);
+      drawText(page3, aluno.cidadeInstituicao, 345, 169, 10);
+
+      const membros = aluno.membrosFamilia || [];
+      const startY = 246;
+      const rowHeight = 12.9;
+
+      membros.slice(0, 16).forEach((m, index) => {
+        const y = startY + index * rowHeight;
+        drawText(page3, m.nomeCompleto, 70, y, 8.2);
+        drawText(page3, m.dataNasc, 210, y, 8.2);
+        drawText(page3, m.parentesco, 263, y, 8.2);
+        drawText(page3, m.profissao, 353, y, 8.2);
+        drawText(page3, `R$ ${formatCurrency(m.renda)}`, 448, y, 8.2);
+      });
+
+      drawText(page3, 'X', 74, 482, 10, true);
+      drawText(page3, dia, 132, 544, 10);
+      drawText(page3, mesNome, 190, 544, 10);
+      drawText(page3, ano, 308, 544, 10);
+      drawText(page3, aluno.rg, 96, 595, 10);
+      drawText(page3, aluno.cpf, 96, 620, 10);
+    }
   }
 
   const pdfBytes = await pdfDoc.save();
@@ -259,8 +267,8 @@ export async function gerarPdfAnexoIV(
 
   // Data: [DD] / [MM] / [AAAA]
   drawText(dataEnvio.format('DD'), 80, 440, 10);
-  drawText(dataEnvio.format('MM'), 130, 440, 10);
-  drawText(dataEnvio.format('YYYY'), 180, 440, 10);
+  drawText(dataEnvio.format('MM'), 134, 440, 10);
+  drawText(dataEnvio.format('YYYY'), 184, 440, 10);
 
   // ================= PARTE INFERIOR: RECIBO PROTOCOLO =================
   // Estudante: [NOME]

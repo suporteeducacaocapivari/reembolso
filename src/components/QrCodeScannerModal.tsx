@@ -71,7 +71,7 @@ export const QrCodeScannerModal: React.FC<Props> = ({ open, onClose, onDecoded, 
           }
         );
         setCameraAtiva(true);
-      } catch (err: any) {
+      } catch {
         setCameraErro(
           'Não foi possível acessar a câmera (verifique a permissão do navegador ou use a aba "Ler de uma Foto").'
         );

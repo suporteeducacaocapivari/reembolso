@@ -29,6 +29,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { AssinaturaFacialBox } from './AssinaturaFacialBox';
 import type { ResultadoAssinaturaFacial } from '../services/faceAuthService';
+import { formatarCpf, validarCpf } from '../utils/validators';
 
 const { Title, Text } = Typography;
 
@@ -92,6 +93,11 @@ export const LoginPage: React.FC = () => {
   const [formSolicitar] = Form.useForm();
   const [formOtp] = Form.useForm();
   const [formNovaSenha] = Form.useForm();
+
+  const nomeCadastroWatch = Form.useWatch('nome', formCadastro) || '';
+  const cpfCadastroWatch = Form.useWatch('cpf', formCadastro) || '';
+  const podeCapturarBiometriaCadastro =
+    nomeCadastroWatch.trim().length >= 3 && validarCpf(cpfCadastroWatch);
 
   // Caso chegue com link de recuperação expirado, abre automaticamente a tela de recuperação mostrando o motivo
   useEffect(() => {
@@ -172,6 +178,14 @@ export const LoginPage: React.FC = () => {
       );
       if (!res.ok) {
         setErro(res.error || 'Não foi possível concluir o cadastro.');
+      } else if (res.requiresEmailConfirmation) {
+        formCadastro.resetFields();
+        setBiometriaCadastro(undefined);
+        setAba('login');
+        setSucessoBanner(
+          'Cadastro realizado! Enviamos um link de confirmação para o seu e-mail. Confirme-o antes de fazer login.'
+        );
+        message.success('Conta criada! Verifique seu e-mail para confirmar o acesso.');
       } else {
         message.success('Conta de estudante e biometria facial cadastradas com sucesso!');
       }
@@ -807,12 +821,24 @@ export const LoginPage: React.FC = () => {
                       <Form.Item
                         name="cpf"
                         label="CPF"
-                        rules={[{ required: true, message: 'Informe seu CPF' }]}
+                        rules={[
+                          { required: true, message: 'Informe seu CPF' },
+                          {
+                            validator: (_, value) =>
+                              !value || validarCpf(value)
+                                ? Promise.resolve()
+                                : Promise.reject(new Error('CPF inválido. Verifique os dígitos.')),
+                          },
+                        ]}
                       >
                         <Input
                           size="large"
                           prefix={<IdcardOutlined style={{ color: '#59615C' }} />}
                           placeholder="000.000.000-00"
+                          maxLength={14}
+                          onChange={(e) => {
+                            formCadastro.setFieldValue('cpf', formatarCpf(e.target.value));
+                          }}
                         />
                       </Form.Item>
 
@@ -850,10 +876,15 @@ export const LoginPage: React.FC = () => {
                         <Text strong style={{ display: 'block', marginBottom: 8, color: '#1F2421' }}>
                           Cadastro de Biometria Facial (Obrigatório):
                         </Text>
+                        {!podeCapturarBiometriaCadastro && !biometriaCadastro && (
+                          <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 8 }}>
+                            Preencha primeiro seu Nome Completo e um CPF válido para habilitar a câmera.
+                          </Text>
+                        )}
                         <AssinaturaFacialBox
-                          cpfAluno={formCadastro.getFieldValue('cpf') || 'NOVO-CADASTRO'}
-                          nomeAluno={formCadastro.getFieldValue('nome') || 'Estudante'}
-                          habilitado={true}
+                          cpfAluno={cpfCadastroWatch || 'NOVO-CADASTRO'}
+                          nomeAluno={nomeCadastroWatch || 'Estudante'}
+                          habilitado={podeCapturarBiometriaCadastro}
                           assinaturaAtual={biometriaCadastro}
                           onAssinado={(res) => {
                             setErro(null);

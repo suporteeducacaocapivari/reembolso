@@ -25,6 +25,52 @@ async function gerarSha256Hex(mensagem: string): Promise<string> {
   return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
 }
 
+async function validarQualidadeImagemLocal(fotoBase64: string): Promise<void> {
+  if (typeof window === 'undefined' || typeof Image === 'undefined') return;
+
+  await new Promise<void>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = 64;
+        canvas.height = 64;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return resolve();
+        ctx.drawImage(img, 0, 0, 64, 64);
+        const { data } = ctx.getImageData(0, 0, 64, 64);
+
+        let somaBrilho = 0;
+        let somaQuadrado = 0;
+        const totalPixels = data.length / 4;
+        for (let i = 0; i < data.length; i += 4) {
+          const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+          somaBrilho += lum;
+          somaQuadrado += lum * lum;
+        }
+        const media = somaBrilho / totalPixels;
+        const variancia = somaQuadrado / totalPixels - media * media;
+
+        if (media < 20) {
+          return reject(
+            new Error('Imagem muito escura ou câmera obstruída. Posicione o rosto em local iluminado.')
+          );
+        }
+        if (variancia < 35) {
+          return reject(
+            new Error('Não foi possível identificar nitidez facial na captura. Aproxime o rosto da câmera.')
+          );
+        }
+        resolve();
+      } catch {
+        resolve();
+      }
+    };
+    img.onerror = () => reject(new Error('Falha ao validar a imagem capturada.'));
+    img.src = fotoBase64;
+  });
+}
+
 export async function validarEAssinarComRosto(
   fotoBase64: string,
   cpfAluno: string,
@@ -68,7 +114,8 @@ export async function validarEAssinarComRosto(
     }
   }
 
-  // 2. Fallback Biométrico Local no Navegador (com SHA-256 real do frame + CPF + Timestamp)
+  // 2. Fallback Biométrico Local no Navegador (checa iluminação/contraste + SHA-256 real)
+  await validarQualidadeImagemLocal(fotoBase64);
   const sha = await gerarSha256Hex(`${cpfAluno}|${nomeAluno}|${dataHora}|${fotoBase64.slice(0, 120)}`);
   return {
     fotoBase64,

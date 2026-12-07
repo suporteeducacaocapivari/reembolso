@@ -1,6 +1,7 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import type { DocumentoExtraidoGemini } from '../types';
 import { extrairDadosLocaisReais } from './localOcrService';
+import { supabase, isSupabaseConfigured } from './supabaseClient';
 
 export const getGeminiApiKey = (): string => {
   return localStorage.getItem('GEMINI_API_KEY') || import.meta.env.VITE_GEMINI_API_KEY || '';
@@ -35,6 +36,26 @@ export async function analisarDocumentoTransporte(
   file: File,
   tipoEsperado: 'NF' | 'CUPOM_FISCAL' = 'NF'
 ): Promise<DocumentoExtraidoGemini> {
+  // 1. Prioridade de Produção: chama a Edge Function segura (chave Gemini protegida no servidor)
+  if (isSupabaseConfigured && supabase) {
+    try {
+      const base64Data = await fileToBase64(file);
+      const mimeType = file.type || 'image/jpeg';
+      const { data, error } = await supabase.functions.invoke('analisar-documento', {
+        body: { base64Data, mimeType, tipoEsperado },
+      });
+      if (!error && data && typeof data === 'object' && 'valor_total' in data) {
+        return {
+          ...(data as DocumentoExtraidoGemini),
+          origem_leitura: 'GEMINI_REAL',
+        };
+      }
+    } catch {
+      // Edge Function ainda não implantada — segue para fallback local/DEV
+    }
+  }
+
+  // 2. Fallback DEV (chave configurada manualmente no navegador)
   const apiKey = getGeminiApiKey();
 
   if (apiKey) {
