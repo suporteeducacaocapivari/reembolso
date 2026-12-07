@@ -47,6 +47,25 @@ export interface ConfiguracaoPrazos {
   atualizadoEm?: string;
 }
 
+export type ModuloAuditoria =
+  | 'PRAZOS'
+  | 'RECADASTRO'
+  | 'PRESTACAO'
+  | 'EMPRESAS';
+
+export interface RegistroAuditoriaSistema {
+  id: string;
+  dataHora: string;
+  usuarioId?: string;
+  usuarioNome: string;
+  usuarioEmail: string;
+  usuarioPerfil: string;
+  modulo: ModuloAuditoria;
+  acao: string;
+  alvo: string;
+  detalhes?: string;
+}
+
 export interface MembroFamiliar {
   nomeCompleto: string;
   dataNasc: string;

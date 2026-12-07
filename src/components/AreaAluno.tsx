@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect, useCallback } from 'react';
 import {
   Card,
   Tag,
@@ -42,6 +42,16 @@ import type { TipoTransporte } from '../types';
 const { Title, Text, Paragraph } = Typography;
 const { Option } = Select;
 
+const HASH_PARA_ABA_ALUNO: Record<string, string> = {
+  '#/aluno/recadastro': 'recadastro',
+  '#/aluno/prestacao': 'prestacao',
+};
+
+const ABA_ALUNO_PARA_HASH: Record<string, string> = {
+  recadastro: '#/aluno/recadastro',
+  prestacao: '#/aluno/prestacao',
+};
+
 export const AreaAluno: React.FC = () => {
   const { user } = useAuth();
   const { alunoAtual, todosAlunos, setAlunoAtualId, protocolos, fecharMesAluno, configPrazos } = useApp();
@@ -51,9 +61,45 @@ export const AreaAluno: React.FC = () => {
   const janelaPrestacao = avaliarJanelaPrestacao(configPrazos, mesReferencia);
   const janelaMesEspecifica = configPrazos.janelasMensais?.[mesReferencia];
   const [tipoTransporte, setTipoTransporte] = useState<TipoTransporte>('FRETADO');
-  const [abaAtiva, setAbaAtiva] = useState<string>(() =>
-    alunoAtual.status === 'APROVADO' ? 'prestacao' : 'recadastro'
-  );
+  const [abaAtiva, setAbaAtiva] = useState<string>(() => {
+    const h = window.location.hash.split('?')[0];
+    if (HASH_PARA_ABA_ALUNO[h]) return HASH_PARA_ABA_ALUNO[h];
+    return alunoAtual.status === 'APROVADO' ? 'prestacao' : 'recadastro';
+  });
+
+  const navegarParaAba = useCallback((novaAba: string) => {
+    setAbaAtiva(novaAba);
+    const esperado = ABA_ALUNO_PARA_HASH[novaAba] || '#/aluno/recadastro';
+    if (window.location.hash !== esperado) {
+      window.location.hash = esperado;
+    }
+  }, []);
+
+  useEffect(() => {
+    const hashAtual = window.location.hash;
+    const ehHashAuth =
+      hashAtual.includes('access_token=') ||
+      hashAtual.includes('type=recovery') ||
+      hashAtual.includes('error_code=');
+    if (!ehHashAuth) {
+      const esperado = ABA_ALUNO_PARA_HASH[abaAtiva] || '#/aluno/recadastro';
+      if (window.location.hash !== esperado) {
+        window.history.replaceState(null, '', esperado);
+      }
+    }
+  }, [abaAtiva]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const h = window.location.hash.split('?')[0];
+      const destino = HASH_PARA_ABA_ALUNO[h];
+      if (destino) {
+        setAbaAtiva(destino);
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   const isDev = user?.role === 'DEV';
   const isAprovado = alunoAtual.status === 'APROVADO';
@@ -205,7 +251,7 @@ export const AreaAluno: React.FC = () => {
               onChange={(val) => {
                 setAlunoAtualId(val);
                 const alvo = todosAlunos.find((a) => a.id === val);
-                setAbaAtiva(alvo?.status === 'APROVADO' ? 'prestacao' : 'recadastro');
+                navegarParaAba(alvo?.status === 'APROVADO' ? 'prestacao' : 'recadastro');
               }}
               style={{ width: 380, maxWidth: '100%' }}
               size="middle"
@@ -307,7 +353,7 @@ export const AreaAluno: React.FC = () => {
       {/* ABAS PRINCIPAIS */}
       <Tabs
         activeKey={abaAtiva}
-        onChange={setAbaAtiva}
+        onChange={navegarParaAba}
         size="large"
         items={[
           {

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect, useCallback } from 'react';
 import {
   Layout,
   Menu,
@@ -47,6 +47,7 @@ import {
   CalendarOutlined,
   SaveOutlined,
   WhatsAppOutlined,
+  HistoryOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useApp } from '../context/AppContext';
@@ -69,7 +70,38 @@ import type {
   EmpresaTransporte,
   StatusEmpresaTransporte,
   JanelaMensalConfig,
+  ModuloAuditoria,
+  RegistroAuditoriaSistema,
 } from '../types';
+
+type MenuSecretaria =
+  | 'dashboard'
+  | 'recadastros'
+  | 'validacao'
+  | 'financeiro'
+  | 'empresas'
+  | 'prazos'
+  | 'auditoria';
+
+const HASH_PARA_MENU: Record<string, MenuSecretaria> = {
+  '#/secretaria/painel': 'dashboard',
+  '#/secretaria/recadastros': 'recadastros',
+  '#/secretaria/prestacoes': 'validacao',
+  '#/secretaria/remessa': 'financeiro',
+  '#/secretaria/empresas': 'empresas',
+  '#/secretaria/prazos': 'prazos',
+  '#/secretaria/auditoria': 'auditoria',
+};
+
+const MENU_PARA_HASH: Record<MenuSecretaria, string> = {
+  dashboard: '#/secretaria/painel',
+  recadastros: '#/secretaria/recadastros',
+  validacao: '#/secretaria/prestacoes',
+  financeiro: '#/secretaria/remessa',
+  empresas: '#/secretaria/empresas',
+  prazos: '#/secretaria/prazos',
+  auditoria: '#/secretaria/auditoria',
+};
 
 const { Content, Sider } = Layout;
 const { Title, Text } = Typography;
@@ -81,15 +113,17 @@ export const PainelSecretaria: React.FC = () => {
     protocolos,
     empresasTransporte,
     configPrazos,
+    auditoriaSistema,
     atualizarConfigPrazos,
     salvarEmpresaTransporte,
     removerEmpresaTransporte,
     julgarRecadastro,
     julgarProtocolo,
   } = useApp();
-  const [menuSelecionado, setMenuSelecionado] = useState<
-    'dashboard' | 'recadastros' | 'validacao' | 'financeiro' | 'empresas' | 'prazos'
-  >('dashboard');
+  const [menuSelecionado, setMenuSelecionado] = useState<MenuSecretaria>(() => {
+    const h = window.location.hash.split('?')[0];
+    return HASH_PARA_MENU[h] || 'dashboard';
+  });
 
   const [modalEmpresaOpen, setModalEmpresaOpen] = useState(false);
   const [empresaEditando, setEmpresaEditando] = useState<EmpresaTransporte | null>(null);
@@ -121,6 +155,73 @@ export const PainelSecretaria: React.FC = () => {
   const [buscaProtocolo, setBuscaProtocolo] = useState('');
 
   const [filtroMesFinanceiro, setFiltroMesFinanceiro] = useState<string>('TODOS');
+  const [filtroModuloAuditoria, setFiltroModuloAuditoria] = useState<'TODOS' | ModuloAuditoria>('TODOS');
+  const [buscaAuditoria, setBuscaAuditoria] = useState('');
+
+  const auditoriaFiltrada = useMemo(() => {
+    const q = buscaAuditoria.trim().toLowerCase();
+    return auditoriaSistema.filter((r) => {
+      const okModulo = filtroModuloAuditoria === 'TODOS' || r.modulo === filtroModuloAuditoria;
+      const okBusca =
+        !q ||
+        r.usuarioNome.toLowerCase().includes(q) ||
+        r.usuarioEmail.toLowerCase().includes(q) ||
+        r.acao.toLowerCase().includes(q) ||
+        r.alvo.toLowerCase().includes(q) ||
+        (r.detalhes || '').toLowerCase().includes(q);
+      return okModulo && okBusca;
+    });
+  }, [auditoriaSistema, filtroModuloAuditoria, buscaAuditoria]);
+
+  const navegarParaMenu = useCallback(
+    (k: MenuSecretaria) => {
+      setMenuSelecionado(k);
+      const esperado = MENU_PARA_HASH[k];
+      if (window.location.hash !== esperado) {
+        window.location.hash = esperado;
+      }
+      if (k === 'prazos') {
+        setJanelasMensaisEdit(configPrazos.janelasMensais || {});
+        formPrazos.setFieldsValue({
+          recadastroAtivo: configPrazos.recadastroAtivo,
+          recadastroInicio: dayjs(configPrazos.recadastroInicio),
+          recadastroFim: dayjs(configPrazos.recadastroFim),
+          prestacaoAtiva: configPrazos.prestacaoAtiva,
+          prestacaoDiaInicio: configPrazos.prestacaoDiaInicio,
+          prestacaoDiaLimite: configPrazos.prestacaoDiaLimite,
+          mensagemBloqueioRecadastro: configPrazos.mensagemBloqueioRecadastro || '',
+          mensagemBloqueioPrestacao: configPrazos.mensagemBloqueioPrestacao || '',
+        });
+      }
+    },
+    [configPrazos, formPrazos]
+  );
+
+  useEffect(() => {
+    const hashAtual = window.location.hash;
+    const ehHashAuth =
+      hashAtual.includes('access_token=') ||
+      hashAtual.includes('type=recovery') ||
+      hashAtual.includes('error_code=');
+    if (!ehHashAuth) {
+      const esperado = MENU_PARA_HASH[menuSelecionado];
+      if (window.location.hash !== esperado) {
+        window.history.replaceState(null, '', esperado);
+      }
+    }
+  }, [menuSelecionado]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const h = window.location.hash.split('?')[0];
+      const destino = HASH_PARA_MENU[h];
+      if (destino) {
+        setMenuSelecionado(destino);
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   const mesesDisponiveis = useMemo(() => {
     const set = new Set<string>();
@@ -532,27 +633,7 @@ export const PainelSecretaria: React.FC = () => {
           mode="inline"
           selectedKeys={[menuSelecionado]}
           onClick={({ key }) => {
-            const k = key as
-              | 'dashboard'
-              | 'recadastros'
-              | 'validacao'
-              | 'financeiro'
-              | 'empresas'
-              | 'prazos';
-            setMenuSelecionado(k);
-            if (k === 'prazos') {
-              setJanelasMensaisEdit(configPrazos.janelasMensais || {});
-              formPrazos.setFieldsValue({
-                recadastroAtivo: configPrazos.recadastroAtivo,
-                recadastroInicio: dayjs(configPrazos.recadastroInicio),
-                recadastroFim: dayjs(configPrazos.recadastroFim),
-                prestacaoAtiva: configPrazos.prestacaoAtiva,
-                prestacaoDiaInicio: configPrazos.prestacaoDiaInicio,
-                prestacaoDiaLimite: configPrazos.prestacaoDiaLimite,
-                mensagemBloqueioRecadastro: configPrazos.mensagemBloqueioRecadastro || '',
-                mensagemBloqueioPrestacao: configPrazos.mensagemBloqueioPrestacao || '',
-              });
-            }
+            navegarParaMenu(key as MenuSecretaria);
           }}
           style={{
             background: 'transparent',
@@ -609,6 +690,11 @@ export const PainelSecretaria: React.FC = () => {
               key: 'prazos',
               icon: <CalendarOutlined style={{ fontSize: 16 }} />,
               label: 'Calendário & Prazos',
+            },
+            {
+              key: 'auditoria',
+              icon: <HistoryOutlined style={{ fontSize: 16 }} />,
+              label: 'Auditoria',
             },
           ]}
         />
@@ -681,14 +767,14 @@ export const PainelSecretaria: React.FC = () => {
                   type="primary"
                   icon={<SolutionOutlined />}
                   style={{ background: '#1B5E3A', borderColor: '#1B5E3A', borderRadius: 6 }}
-                  onClick={() => setMenuSelecionado('recadastros')}
+                  onClick={() => navegarParaMenu('recadastros')}
                 >
                   Conferir Fila de Recadastros ({recadastrosPendentes})
                 </Button>
                 <Button
                   icon={<AuditOutlined />}
                   style={{ borderColor: '#E6E0D4', borderRadius: 6 }}
-                  onClick={() => setMenuSelecionado('validacao')}
+                  onClick={() => navegarParaMenu('validacao')}
                 >
                   Auditar Protocolos Mensais ({protocolosPendentes})
                 </Button>
@@ -1418,6 +1504,152 @@ export const PainelSecretaria: React.FC = () => {
             </div>
           );
         })()}
+
+        {/* ================= AUDITORIA ADMINISTRATIVA ================= */}
+        {menuSelecionado === 'auditoria' && (
+          <div>
+            <div style={{ marginBottom: 24 }}>
+              <Title level={2} style={{ margin: 0, color: '#1F2421' }}>
+                Histórico de Auditoria Administrativa
+              </Title>
+              <Text type="secondary">
+                Registro cronológico imutável de quem estipulou datas, deferiu, indeferiu ou alterou cadastros e empresas na SEMEC.
+              </Text>
+            </div>
+
+            <Alert
+              type="info"
+              showIcon
+              message="Rastreabilidade Multi-Usuário"
+              description="Se diferentes servidores da secretaria alterarem datas ou julgarem solicitações ao longo do tempo, cada ação permanece registrada separadamente com data, hora e identificação do usuário."
+              style={{ marginBottom: 20 }}
+            />
+
+            <Card className="semec-card" style={{ marginBottom: 20 }}>
+              <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+                <Input
+                  placeholder="Buscar por usuário, ação, estudante ou detalhes..."
+                  prefix={<SearchOutlined style={{ color: '#8C8C8C' }} />}
+                  value={buscaAuditoria}
+                  onChange={(e) => setBuscaAuditoria(e.target.value)}
+                  style={{ flex: '1 1 280px' }}
+                  allowClear
+                />
+                <Select
+                  value={filtroModuloAuditoria}
+                  onChange={setFiltroModuloAuditoria}
+                  style={{ width: 220 }}
+                  options={[
+                    { value: 'TODOS', label: 'Todos os Módulos' },
+                    { value: 'PRAZOS', label: 'Calendário & Prazos' },
+                    { value: 'RECADASTRO', label: 'Recadastros' },
+                    { value: 'PRESTACAO', label: 'Prestações Mensais' },
+                    { value: 'EMPRESAS', label: 'Empresas (ARTESP)' },
+                  ]}
+                />
+                <Tag color="default" style={{ padding: '4px 10px', fontSize: 12 }}>
+                  {auditoriaFiltrada.length} registro(s)
+                </Tag>
+              </div>
+            </Card>
+
+            <Card className="semec-card">
+              <Table<RegistroAuditoriaSistema>
+                dataSource={auditoriaFiltrada}
+                rowKey="id"
+                pagination={{ pageSize: 15, showSizeChanger: true }}
+                scroll={{ x: 850 }}
+                locale={{
+                  emptyText:
+                    'Nenhuma ação administrativa registrada ainda nesta sessão ou no banco.',
+                }}
+                columns={[
+                  {
+                    title: 'Data e Hora',
+                    dataIndex: 'dataHora',
+                    key: 'dataHora',
+                    width: 155,
+                    render: (v: string) => (
+                      <span style={{ fontSize: 12.5, fontVariantNumeric: 'tabular-nums' }}>
+                        {dayjs(v).format('DD/MM/YYYY HH:mm:ss')}
+                      </span>
+                    ),
+                  },
+                  {
+                    title: 'Usuário Responsável',
+                    key: 'usuario',
+                    width: 220,
+                    render: (_, r) => (
+                      <div>
+                        <div style={{ fontWeight: 600, color: '#1F2421', fontSize: 13 }}>
+                          {r.usuarioNome}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: '#5A655F' }}>
+                          {r.usuarioEmail}{' '}
+                          <Tag style={{ marginLeft: 4, fontSize: 10 }}>{r.usuarioPerfil}</Tag>
+                        </div>
+                      </div>
+                    ),
+                  },
+                  {
+                    title: 'Módulo',
+                    dataIndex: 'modulo',
+                    key: 'modulo',
+                    width: 150,
+                    render: (m: ModuloAuditoria) => {
+                      const mapa: Record<ModuloAuditoria, { cor: string; texto: string }> = {
+                        PRAZOS: { cor: 'gold', texto: 'Prazos / Datas' },
+                        RECADASTRO: { cor: 'green', texto: 'Recadastros' },
+                        PRESTACAO: { cor: 'blue', texto: 'Prestações' },
+                        EMPRESAS: { cor: 'purple', texto: 'Empresas' },
+                      };
+                      const info = mapa[m] || { cor: 'default', texto: m };
+                      return <Tag color={info.cor}>{info.texto}</Tag>;
+                    },
+                  },
+                  {
+                    title: 'Ação',
+                    dataIndex: 'acao',
+                    key: 'acao',
+                    width: 210,
+                    render: (acao: string) => {
+                      const lower = acao.toLowerCase();
+                      const cor =
+                        lower.includes('deferid') || lower.includes('aprovad') || lower.includes('cadastrada')
+                          ? 'success'
+                          : lower.includes('indeferid') || lower.includes('removid') || lower.includes('reprovad')
+                          ? 'error'
+                          : lower.includes('pendência')
+                          ? 'warning'
+                          : 'processing';
+                      return (
+                        <Tag color={cor} style={{ fontWeight: 600 }}>
+                          {acao}
+                        </Tag>
+                      );
+                    },
+                  },
+                  {
+                    title: 'Alvo e Detalhes',
+                    key: 'detalhes',
+                    render: (_, r) => (
+                      <div>
+                        <div style={{ fontWeight: 600, color: '#1F2421', fontSize: 13 }}>
+                          {r.alvo}
+                        </div>
+                        {r.detalhes && (
+                          <div style={{ fontSize: 12, color: '#5A655F', marginTop: 2 }}>
+                            {r.detalhes}
+                          </div>
+                        )}
+                      </div>
+                    ),
+                  },
+                ]}
+              />
+            </Card>
+          </div>
+        )}
       </Content>
 
       {/* ================= MODAL CADASTRO/EDIÇÃO DE EMPRESA TRANSPORTADORA ================= */}

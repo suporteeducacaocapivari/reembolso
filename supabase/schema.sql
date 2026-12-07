@@ -402,6 +402,35 @@ CREATE POLICY "config_update_staff" ON public.configuracoes_sistema
   FOR ALL USING (public.is_semec_staff()) WITH CHECK (public.is_semec_staff());
 
 -- ============================================================================
+-- 9.5 TABELA DE AUDITORIA DE AÇÕES ADMINISTRATIVAS (HISTÓRICO)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.auditoria_sistema (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  data_hora TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  usuario_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  usuario_nome TEXT NOT NULL,
+  usuario_email TEXT NOT NULL,
+  usuario_perfil TEXT NOT NULL,
+  modulo TEXT NOT NULL CHECK (modulo IN ('PRAZOS', 'RECADASTRO', 'PRESTACAO', 'EMPRESAS')),
+  acao TEXT NOT NULL,
+  alvo TEXT NOT NULL,
+  detalhes TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_auditoria_sistema_data_hora
+  ON public.auditoria_sistema (data_hora DESC);
+
+ALTER TABLE public.auditoria_sistema ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "auditoria_select_staff" ON public.auditoria_sistema;
+CREATE POLICY "auditoria_select_staff" ON public.auditoria_sistema
+  FOR SELECT USING (public.is_semec_staff());
+
+DROP POLICY IF EXISTS "auditoria_insert_staff" ON public.auditoria_sistema;
+CREATE POLICY "auditoria_insert_staff" ON public.auditoria_sistema
+  FOR INSERT WITH CHECK (public.is_semec_staff());
+
+-- ============================================================================
 -- 10. BUCKET DE STORAGE PARA DOCUMENTOS (COMPROVANTES E NOTAS FISCAIS)
 -- ============================================================================
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

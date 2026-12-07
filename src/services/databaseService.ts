@@ -8,6 +8,7 @@ import type {
   StatusProtocolo,
   EmpresaTransporte,
   ConfiguracaoPrazos,
+  RegistroAuditoriaSistema,
 } from '../types';
 
 export interface DbActionResult {
@@ -508,4 +509,61 @@ export async function salvarConfigPrazosDb(config: ConfiguracaoPrazos): Promise<
     return { ok: false, error: error.message };
   }
   return { ok: true };
+}
+
+function mapAuditoriaFromDb(row: any): RegistroAuditoriaSistema {
+  return {
+    id: row.id,
+    dataHora: row.data_hora || new Date().toISOString(),
+    usuarioId: row.usuario_id || undefined,
+    usuarioNome: row.usuario_nome || 'Usuário SEMEC',
+    usuarioEmail: row.usuario_email || '',
+    usuarioPerfil: row.usuario_perfil || 'ADMIN',
+    modulo: row.modulo,
+    acao: row.acao,
+    alvo: row.alvo,
+    detalhes: row.detalhes || undefined,
+  };
+}
+
+export async function carregarAuditoriaSistemaDb(): Promise<RegistroAuditoriaSistema[] | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from('auditoria_sistema')
+    .select('*')
+    .order('data_hora', { ascending: false })
+    .limit(500);
+
+  if (error) {
+    console.warn('Erro ao carregar auditoria do sistema:', error.message);
+    return null;
+  }
+  return (data || []).map(mapAuditoriaFromDb);
+}
+
+export async function registrarAuditoriaSistemaDb(
+  registro: Omit<RegistroAuditoriaSistema, 'id'>
+): Promise<DbActionResult> {
+  if (!supabase) return { ok: true };
+  const { data, error } = await supabase
+    .from('auditoria_sistema')
+    .insert({
+      data_hora: registro.dataHora,
+      usuario_id: registro.usuarioId && isUuid(registro.usuarioId) ? registro.usuarioId : null,
+      usuario_nome: registro.usuarioNome,
+      usuario_email: registro.usuarioEmail,
+      usuario_perfil: registro.usuarioPerfil,
+      modulo: registro.modulo,
+      acao: registro.acao,
+      alvo: registro.alvo,
+      detalhes: registro.detalhes ?? null,
+    })
+    .select('id')
+    .single();
+
+  if (error) {
+    console.warn('Erro ao registrar auditoria do sistema:', error.message);
+    return { ok: false, error: error.message };
+  }
+  return { ok: true, id: data?.id };
 }

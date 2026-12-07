@@ -8,6 +8,8 @@ import type {
   StatusProtocolo,
   EmpresaTransporte,
   ConfiguracaoPrazos,
+  ModuloAuditoria,
+  RegistroAuditoriaSistema,
 } from '../types';
 import { ALUNOS_MOCK, PROTOCOLOS_MOCK } from '../mocks/initialData';
 import { isSupabaseConfigured } from '../services/supabaseClient';
@@ -25,6 +27,8 @@ import {
   removerEmpresaDb,
   carregarConfigPrazosDb,
   salvarConfigPrazosDb,
+  carregarAuditoriaSistemaDb,
+  registrarAuditoriaSistemaDb,
 } from '../services/databaseService';
 import dayjs from 'dayjs';
 
@@ -62,6 +66,7 @@ interface AppContextType {
   protocolos: ProtocoloMensal[];
   empresasTransporte: EmpresaTransporte[];
   configPrazos: ConfiguracaoPrazos;
+  auditoriaSistema: RegistroAuditoriaSistema[];
   atualizarConfigPrazos: (
     novaConfig: ConfiguracaoPrazos
   ) => Promise<{ ok: boolean; error?: string }>;
@@ -89,6 +94,7 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 const RASCUNHO_STORAGE_KEY = 'SEMEC_CUPONS_RASCUNHO_V2';
 const CONFIG_PRAZOS_STORAGE_KEY = 'SEMEC_CONFIG_PRAZOS_V1';
+const AUDITORIA_STORAGE_KEY = 'SEMEC_AUDITORIA_SISTEMA_V1';
 
 const DEFAULT_CONFIG_PRAZOS: ConfiguracaoPrazos = {
   recadastroAtivo: true,
@@ -168,6 +174,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   });
 
+  // Histórico de Auditoria Administrativa (quem alterou prazos, deferiu, indeferiu etc.)
+  const [auditoriaSistema, setAuditoriaSistema] = useState<RegistroAuditoriaSistema[]>(() => {
+    try {
+      const saved = localStorage.getItem(AUDITORIA_STORAGE_KEY);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
   // Empresas Transportadoras Cadastradas (Art. 7º e 8º Decreto 6.892/2019)
   const [empresasTransporte, setEmpresasTransporte] = useState<EmpresaTransporte[]>(() =>
     isSupabaseConfigured
@@ -230,11 +246,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let ativo = true;
 
     (async () => {
-      const [alunosDb, protocolosDb, empresasDb, configDb] = await Promise.all([
+      const [alunosDb, protocolosDb, empresasDb, configDb, auditoriaDb] = await Promise.all([
         carregarAlunosDb(),
         carregarProtocolosDb(),
         carregarEmpresasDb(),
         carregarConfigPrazosDb(),
+        user.role === 'ADMIN' || user.role === 'DEV'
+          ? carregarAuditoriaSistemaDb()
+          : Promise.resolve(null),
       ]);
       if (!ativo) return;
 
@@ -254,6 +273,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setConfigPrazos(configDb);
         try {
           localStorage.setItem(CONFIG_PRAZOS_STORAGE_KEY, JSON.stringify(configDb));
+        } catch {
+          // ignora
+        }
+      }
+      if (auditoriaDb && auditoriaDb.length > 0) {
+        setAuditoriaSistema(auditoriaDb);
+        try {
+          localStorage.setItem(AUDITORIA_STORAGE_KEY, JSON.stringify(auditoriaDb));
         } catch {
           // ignora
         }
@@ -460,6 +487,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [todasChavesUsadas]
   );
 
+  const registrarEventoAuditoria = useCallback(
+    async (modulo: ModuloAuditoria, acao: string, alvo: string, detalhes?: string) => {
+      const novoBase: Omit<RegistroAuditoriaSistema, 'id'> = {
+        dataHora: new Date().toISOString(),
+        usuarioId: user?.id,
+        usuarioNome: user?.nome || 'Secretaria SEMEC',
+        usuarioEmail: user?.email || 'semec@capivari.sp.gov.br',
+        usuarioPerfil: user?.role || 'ADMIN',
+        modulo,
+        acao,
+        alvo,
+        detalhes,
+      };
+      const localId = `aud-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const registroLocal: RegistroAuditoriaSistema = { ...novoBase, id: localId };
+      setAuditoriaSistema((prev) => {
+        const atualizado = [registroLocal, ...prev].slice(0, 500);
+        try {
+          localStorage.setItem(AUDITORIA_STORAGE_KEY, JSON.stringify(atualizado));
+        } catch {
+          // ignora
+        }
+        return atualizado;
+      });
+      const res = await registrarAuditoriaSistemaDb(novoBase);
+      if (res.ok && res.id) {
+        setAuditoriaSistema((prev) => {
+          const atualizado = prev.map((r) => (r.id === localId ? { ...r, id: res.id! } : r));
+          try {
+            localStorage.setItem(AUDITORIA_STORAGE_KEY, JSON.stringify(atualizado));
+          } catch {
+            // ignora
+          }
+          return atualizado;
+        });
+      }
+    },
+    [user]
+  );
+
   // Julgamento de recadastro (Secretaria)
   const julgarRecadastro = useCallback(
     async (
@@ -471,6 +538,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const res = await julgarRecadastroDb(alunoId, status, faixa, motivo);
       if (!res.ok) return { ok: false, error: res.error };
 
+      const alunoAlvo = todosAlunos.find((a) => a.id === alunoId);
       setTodosAlunos((prev) =>
         prev.map((a) => {
           if (a.id !== alunoId) return a;
@@ -484,9 +552,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           };
         })
       );
+
+      const acaoRecadastro =
+        status === 'APROVADO'
+          ? 'Deferido Recadastro'
+          : status === 'PENDENTE_CORRECAO'
+          ? 'Sinalizada Pendência no Recadastro'
+          : status === 'REPROVADO'
+          ? 'Indeferido Recadastro'
+          : 'Alterado Status do Recadastro';
+      const alvoRecadastro = alunoAlvo
+        ? `${alunoAlvo.nome} (CPF: ${alunoAlvo.cpf || 'N/I'})`
+        : alunoId;
+      const faixaFinal = faixa || alunoAlvo?.faixaReembolso || 'N/I';
+      void registrarEventoAuditoria(
+        'RECADASTRO',
+        acaoRecadastro,
+        alvoRecadastro,
+        `Faixa: ${faixaFinal}${motivo ? ` • Motivo: ${motivo}` : ''}`
+      );
       return { ok: true };
     },
-    []
+    [todosAlunos, registrarEventoAuditoria]
   );
 
   // Julgamento de protocolo mensal (Secretaria)
@@ -510,6 +597,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const res = await julgarProtocoloDb(protocoloId, status, acaoTxt, motivo, autorNome);
       if (!res.ok) return { ok: false, error: res.error };
 
+      const protAlvo = protocolos.find((p) => p.id === protocoloId);
       setProtocolos((prev) =>
         prev.map((p) => {
           if (p.id !== protocoloId) return p;
@@ -532,9 +620,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           };
         })
       );
+
+      const acaoAudit =
+        status === 'APROVADO_PAGAMENTO'
+          ? 'Deferida Prestação Mensal'
+          : status === 'PENDENTE_CORRECAO'
+          ? 'Sinalizada Pendência na Prestação'
+          : 'Indeferida Prestação Mensal';
+      const alvoAudit = protAlvo
+        ? `${protAlvo.alunoNome} — Ref. ${protAlvo.mesReferencia}`
+        : protocoloId;
+      const detalhesAudit = protAlvo
+        ? `Valor Nota: R$ ${protAlvo.valorTotalComprovado.toFixed(2)} • Reembolso: R$ ${protAlvo.valorReembolsoEstimado.toFixed(2)}${motivo ? ` • Motivo: ${motivo}` : ''}`
+        : motivo;
+      void registrarEventoAuditoria('PRESTACAO', acaoAudit, alvoAudit, detalhesAudit);
+
       return { ok: true };
     },
-    [user]
+    [user, protocolos, registrarEventoAuditoria]
   );
 
   const salvarEmpresaTransporte = useCallback(
@@ -544,6 +647,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const res = await salvarEmpresaDb(empresa);
       if (!res.ok) return { ok: false, error: res.error };
 
+      const isEdicao = Boolean(empresa.id && empresasTransporte.some((e) => e.id === empresa.id));
       const salva: EmpresaTransporte = {
         ...empresa,
         id: res.id || empresa.id || 'emp-' + Date.now(),
@@ -555,19 +659,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         return [salva, ...prev];
       });
+      void registrarEventoAuditoria(
+        'EMPRESAS',
+        isEdicao ? 'Editada Empresa Transportadora' : 'Cadastrada Empresa Transportadora',
+        `${salva.razaoSocial} (${salva.cnpj})`,
+        `ARTESP: ${salva.registroArtesp} • Status: ${salva.status}`
+      );
       return { ok: true };
     },
-    []
+    [empresasTransporte, registrarEventoAuditoria]
   );
 
   const removerEmpresaTransporte = useCallback(
     async (id: string): Promise<{ ok: boolean; error?: string }> => {
+      const empAlvo = empresasTransporte.find((e) => e.id === id);
       const res = await removerEmpresaDb(id);
       if (!res.ok) return { ok: false, error: res.error };
       setEmpresasTransporte((prev) => prev.filter((e) => e.id !== id));
+      void registrarEventoAuditoria(
+        'EMPRESAS',
+        'Removida Empresa Transportadora',
+        empAlvo ? `${empAlvo.razaoSocial} (${empAlvo.cnpj})` : id
+      );
       return { ok: true };
     },
-    []
+    [empresasTransporte, registrarEventoAuditoria]
   );
 
   const atualizarConfigPrazos = useCallback(
@@ -583,6 +699,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // ignora
       }
       const res = await salvarConfigPrazosDb(comTimestamp);
+
+      const qtdJanelasMensais = Object.keys(comTimestamp.janelasMensais || {}).length;
+      const detalhesPrazos = [
+        `Recadastro: ${comTimestamp.recadastroAtivo ? 'Liberado' : 'Bloqueado'} (${dayjs(comTimestamp.recadastroInicio).format('DD/MM/YYYY')} a ${dayjs(comTimestamp.recadastroFim).format('DD/MM/YYYY')})`,
+        `Prestação Padrão: ${comTimestamp.prestacaoAtiva ? 'Liberada' : 'Bloqueada'} (dia ${comTimestamp.prestacaoDiaInicio} ao dia ${comTimestamp.prestacaoDiaLimite})`,
+        qtdJanelasMensais > 0
+          ? `${qtdJanelasMensais} mês(es) com regra específica`
+          : 'Sem regras mensais específicas',
+      ].join(' • ');
+      void registrarEventoAuditoria(
+        'PRAZOS',
+        'Atualizou Calendário & Prazos',
+        'Configuração Global de Datas e Prazos',
+        detalhesPrazos
+      );
+
       if (!res.ok) {
         return {
           ok: false,
@@ -591,7 +723,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return { ok: true };
     },
-    []
+    [registrarEventoAuditoria]
   );
 
   return (
@@ -613,6 +745,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         protocolos,
         empresasTransporte,
         configPrazos,
+        auditoriaSistema,
         atualizarConfigPrazos,
         salvarEmpresaTransporte,
         removerEmpresaTransporte,
