@@ -30,6 +30,7 @@ import { useAuth } from '../context/AuthContext';
 import { AssinaturaFacialBox } from './AssinaturaFacialBox';
 import type { ResultadoAssinaturaFacial } from '../services/faceAuthService';
 import { formatarCpf, validarCpf } from '../utils/validators';
+import { RodapeInstitucionalConteudo } from './PoliticaCookies';
 
 const { Title, Text } = Typography;
 
@@ -58,7 +59,7 @@ function calcularForcaSenha(senha: string): {
   return { percent: 100, label: 'Forte', cor: '#1B5E3A' };
 }
 
-export const LoginPage: React.FC = () => {
+export const LoginPage: React.FC<{ onOpenCookies?: () => void }> = ({ onOpenCookies }) => {
   const {
     user,
     emRecuperacaoSenha,
@@ -935,7 +936,7 @@ export const LoginPage: React.FC = () => {
       </div>
 
       <footer className="semec-footer">
-        <strong>Secretaria Municipal da Educação de Capivari (SEMEC)</strong> — Rua Pedro Stucchi, 381, Pão de Açúcar, Capivari/SP
+        <RodapeInstitucionalConteudo onOpenCookies={onOpenCookies} mostrarContato={false} />
       </footer>
     </div>
   );

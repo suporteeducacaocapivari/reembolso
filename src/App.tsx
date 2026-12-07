@@ -21,12 +21,17 @@ import { AreaAluno } from './components/AreaAluno';
 import { PainelSecretaria } from './components/PainelSecretaria';
 import { LoginPage } from './components/LoginPage';
 import { PerfilModal } from './components/PerfilModal';
+import {
+  PoliticaCookiesModal,
+  CookieConsentBanner,
+  RodapeInstitucionalConteudo,
+} from './components/PoliticaCookies';
 
 dayjs.locale('pt-br');
 
 const { Header, Content, Footer } = Layout;
 
-const MainContent: React.FC = () => {
+const MainContent: React.FC<{ onOpenCookies: () => void }> = ({ onOpenCookies }) => {
   const { user, loadingAuth, emRecuperacaoSenha, logout } = useAuth();
   const { perfil, setPerfil } = useApp();
   const [modalPerfilOpen, setModalPerfilOpen] = useState(false);
@@ -57,7 +62,7 @@ const MainContent: React.FC = () => {
   // Se não houver usuário autenticado OU se estiver em sessão temporária de recuperação de senha,
   // bloqueia o acesso interno e exibe obrigatoriamente a tela de Login / Redefinição de Senha.
   if (!user || emRecuperacaoSenha) {
-    return <LoginPage />;
+    return <LoginPage onOpenCookies={onOpenCookies} />;
   }
 
   const isDev = user.role === 'DEV';
@@ -210,15 +215,7 @@ const MainContent: React.FC = () => {
 
       {/* 4. RODAPÉ OFICIAL */}
       <Footer className="semec-footer">
-        <div>
-          <strong>Secretaria Municipal da Educação de Capivari (SEMEC)</strong> — Rua Pedro Stucchi, 381, Pão de Açúcar, Capivari/SP | CEP 13360-000
-        </div>
-        <div style={{ marginTop: 4, fontSize: 12 }}>
-          Atendimento ao Estudante: transporte.universitario@capivari.sp.gov.br | Portal Oficial:{' '}
-          <a href="https://www.capivari.sp.gov.br" target="_blank" rel="noreferrer">
-            www.capivari.sp.gov.br
-          </a>
-        </div>
+        <RodapeInstitucionalConteudo onOpenCookies={onOpenCookies} mostrarContato />
       </Footer>
 
       {/* MODAL MEU PERFIL (FOTO, NOME COMPLETO E TROCA DE SENHA) */}
@@ -228,6 +225,8 @@ const MainContent: React.FC = () => {
 };
 
 export default function App() {
+  const [modalCookiesOpen, setModalCookiesOpen] = useState(false);
+
   return (
     <ConfigProvider
       locale={ptBR}
@@ -260,7 +259,12 @@ export default function App() {
     >
       <AuthProvider>
         <AppProvider>
-          <MainContent />
+          <MainContent onOpenCookies={() => setModalCookiesOpen(true)} />
+          <CookieConsentBanner onOpenPolicy={() => setModalCookiesOpen(true)} />
+          <PoliticaCookiesModal
+            open={modalCookiesOpen}
+            onClose={() => setModalCookiesOpen(false)}
+          />
         </AppProvider>
       </AuthProvider>
     </ConfigProvider>
