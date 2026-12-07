@@ -42,6 +42,10 @@ interface AuthContextType {
     senhaAtual: string,
     novaSenha: string
   ) => Promise<{ ok: boolean; protocolo?: string; error?: string }>;
+  atualizarPerfilUsuario: (dados: {
+    nome: string;
+    fotoBase64?: string | null;
+  }) => Promise<{ ok: boolean; error?: string }>;
   logout: () => Promise<void>;
 }
 
@@ -170,7 +174,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (supabase) {
       const { data } = await supabase
         .from('perfis_usuarios')
-        .select('id, email, nome, cpf, role')
+        .select('id, email, nome, cpf, role, foto_facial_base64, hash_facial')
         .eq('id', uid)
         .maybeSingle();
 
@@ -181,6 +185,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           nome: data.nome,
           cpf: data.cpf || undefined,
           role: (data.role as UserRole) || 'ALUNO',
+          fotoFacialBase64: data.foto_facial_base64 || undefined,
+          hashFacial: data.hash_facial || undefined,
         };
       }
     }
@@ -545,6 +551,55 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { ok: true, protocolo };
   };
 
+  const atualizarPerfilUsuario = async (dados: {
+    nome: string;
+    fotoBase64?: string | null;
+  }): Promise<{ ok: boolean; error?: string }> => {
+    if (!user) {
+      return { ok: false, error: 'Sessão não autenticada.' };
+    }
+    const nomeLimpo = dados.nome.trim();
+    if (nomeLimpo.length < 3) {
+      return { ok: false, error: 'Informe seu nome completo (mínimo 3 caracteres).' };
+    }
+
+    const novaFoto =
+      dados.fotoBase64 === undefined ? user.fotoFacialBase64 : dados.fotoBase64 || undefined;
+
+    if (isSupabaseConfigured && supabase) {
+      const payload: Record<string, unknown> = {
+        id: user.id,
+        email: user.email,
+        nome: nomeLimpo,
+        cpf: user.cpf ?? null,
+        role: user.role,
+      };
+      if (dados.fotoBase64 !== undefined) {
+        payload.foto_facial_base64 = dados.fotoBase64;
+      }
+
+      const { error: dbErr } = await supabase.from('perfis_usuarios').upsert(payload);
+      if (dbErr) {
+        return { ok: false, error: `Erro ao atualizar perfil: ${dbErr.message}` };
+      }
+
+      await supabase.auth.updateUser({
+        data: { nome: nomeLimpo },
+      });
+    }
+
+    const atualizado: AuthUser = {
+      ...user,
+      nome: nomeLimpo,
+      fotoFacialBase64: novaFoto,
+    };
+    setUser(atualizado);
+    if (!isSupabaseConfigured) {
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(atualizado));
+    }
+    return { ok: true };
+  };
+
   const logout = async () => {
     sessionStorage.removeItem(RECOVERY_PENDING_KEY);
     sessionStorage.removeItem(RECOVERY_PROTOCOL_KEY);
@@ -571,6 +626,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         redefinirNovaSenha,
         cancelarRecuperacaoSenha,
         alterarSenhaLogado,
+        atualizarPerfilUsuario,
         logout,
       }}
     >

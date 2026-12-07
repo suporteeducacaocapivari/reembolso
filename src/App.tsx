@@ -3,14 +3,9 @@ import {
   ConfigProvider,
   Layout,
   Button,
-  Modal,
-  Input,
-  Form,
-  Alert,
-  message,
-  Tag,
   Spin,
   Space,
+  Avatar,
 } from 'antd';
 import ptBR from 'antd/locale/pt_BR';
 import 'dayjs/locale/pt-br';
@@ -18,30 +13,23 @@ import dayjs from 'dayjs';
 import {
   UserOutlined,
   BankOutlined,
-  KeyOutlined,
   LogoutOutlined,
-  CodeOutlined,
-  LockOutlined,
 } from '@ant-design/icons';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppProvider, useApp } from './context/AppContext';
 import { AreaAluno } from './components/AreaAluno';
 import { PainelSecretaria } from './components/PainelSecretaria';
 import { LoginPage } from './components/LoginPage';
+import { PerfilModal } from './components/PerfilModal';
 
 dayjs.locale('pt-br');
 
 const { Header, Content, Footer } = Layout;
 
 const MainContent: React.FC = () => {
-  const { user, loadingAuth, emRecuperacaoSenha, alterarSenhaLogado, logout } = useAuth();
+  const { user, loadingAuth, emRecuperacaoSenha, logout } = useAuth();
   const { perfil, setPerfil } = useApp();
-
-  // Modal de alteração de senha pelo usuário logado
-  const [modalSenhaOpen, setModalSenhaOpen] = useState(false);
-  const [salvandoSenha, setSalvandoSenha] = useState(false);
-  const [erroTrocaSenha, setErroTrocaSenha] = useState<string | null>(null);
-  const [formTrocaSenha] = Form.useForm();
+  const [modalPerfilOpen, setModalPerfilOpen] = useState(false);
 
   // Sincroniza a visão inicial com o perfil autenticado (ALUNO -> ALUNO, ADMIN -> SECRETARIA, DEV -> livre)
   useEffect(() => {
@@ -74,31 +62,6 @@ const MainContent: React.FC = () => {
 
   const isDev = user.role === 'DEV';
   const isAdmin = user.role === 'ADMIN';
-
-  const handleConfirmarTrocaSenha = async (values: {
-    senhaAtual: string;
-    novaSenha: string;
-    confirmarSenha: string;
-  }) => {
-    if (values.novaSenha !== values.confirmarSenha) {
-      setErroTrocaSenha('A confirmação não coincide com a nova senha.');
-      return;
-    }
-    setErroTrocaSenha(null);
-    setSalvandoSenha(true);
-    try {
-      const res = await alterarSenhaLogado(values.senhaAtual, values.novaSenha);
-      if (!res.ok) {
-        setErroTrocaSenha(res.error || 'Não foi possível alterar sua senha.');
-        return;
-      }
-      message.success(`Senha atualizada com sucesso! Protocolo: ${res.protocolo}`);
-      formTrocaSenha.resetFields();
-      setModalSenhaOpen(false);
-    } finally {
-      setSalvandoSenha(false);
-    }
-  };
 
   return (
     <Layout style={{ minHeight: '100vh', background: '#F9F7F2' }}>
@@ -198,31 +161,28 @@ const MainContent: React.FC = () => {
           )}
 
           <Space size={8} wrap style={{ marginLeft: 4 }}>
-            <Tag
-              icon={isDev ? <CodeOutlined /> : isAdmin ? <BankOutlined /> : <UserOutlined />}
-              style={{
-                background: isDev ? '#FFF8E1' : '#E8F5E9',
-                color: isDev ? '#8C6214' : '#1B5E3A',
-                borderColor: isDev ? '#FFE082' : '#C8E6C9',
-                fontWeight: 600,
-                padding: '3px 8px',
-                margin: 0,
-              }}
-            >
-              {user.nome} ({isDev ? 'DEV' : isAdmin ? 'ADMIN' : 'ALUNO'})
-            </Tag>
-
             <Button
               size="middle"
-              icon={<KeyOutlined />}
-              onClick={() => {
-                setErroTrocaSenha(null);
-                formTrocaSenha.resetFields();
-                setModalSenhaOpen(true);
+              onClick={() => setModalPerfilOpen(true)}
+              style={{
+                borderColor: isDev ? '#FFE082' : '#C8E6C9',
+                background: isDev ? '#FFF8E1' : '#F3F8F5',
+                color: isDev ? '#8C6214' : '#1B5E3A',
+                fontWeight: 600,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '4px 12px',
               }}
-              style={{ borderColor: '#E6E0D4', color: '#1F2421', fontWeight: 600 }}
             >
-              Senha
+              <Avatar
+                size={24}
+                src={user.fotoFacialBase64 || undefined}
+                icon={<UserOutlined />}
+                style={{ backgroundColor: '#1B5E3A' }}
+              />
+              <span>{user.nome}</span>
+              <span style={{ opacity: 0.75, fontSize: 11 }}>• Meu Perfil</span>
             </Button>
 
             <Button
@@ -261,97 +221,8 @@ const MainContent: React.FC = () => {
         </div>
       </Footer>
 
-      {/* MODAL ALTERAÇÃO DE SENHA PELO USUÁRIO AUTENTICADO */}
-      <Modal
-        title={
-          <span style={{ fontFamily: "'Merriweather', serif", fontWeight: 700, color: '#1F2421' }}>
-            Alterar Minha Senha de Acesso
-          </span>
-        }
-        open={modalSenhaOpen}
-        onCancel={() => {
-          if (!salvandoSenha) setModalSenhaOpen(false);
-        }}
-        footer={null}
-        destroyOnClose
-      >
-        <p style={{ color: '#59615C', fontSize: 13, marginBottom: 14 }}>
-          Por segurança, confirme sua senha atual antes de definir a nova credencial para{' '}
-          <strong>{user.email}</strong>.
-        </p>
-
-        {erroTrocaSenha && (
-          <Alert
-            type="error"
-            showIcon
-            message={erroTrocaSenha}
-            style={{ marginBottom: 14, borderRadius: 6 }}
-          />
-        )}
-
-        <Form form={formTrocaSenha} layout="vertical" onFinish={handleConfirmarTrocaSenha}>
-          <Form.Item
-            name="senhaAtual"
-            label="Senha Atual"
-            rules={[{ required: true, message: 'Informe sua senha atual' }]}
-          >
-            <Input.Password
-              prefix={<LockOutlined style={{ color: '#59615C' }} />}
-              placeholder="Digite sua senha atual"
-            />
-          </Form.Item>
-
-          <Form.Item
-            name="novaSenha"
-            label="Nova Senha (mín. 6 caracteres)"
-            rules={[
-              { required: true, message: 'Informe a nova senha' },
-              { min: 6, message: 'Mínimo de 6 caracteres' },
-            ]}
-          >
-            <Input.Password
-              prefix={<KeyOutlined style={{ color: '#59615C' }} />}
-              placeholder="Digite a nova senha"
-            />
-          </Form.Item>
-
-          <Form.Item
-            name="confirmarSenha"
-            label="Confirmar Nova Senha"
-            dependencies={['novaSenha']}
-            rules={[
-              { required: true, message: 'Confirme a nova senha' },
-              ({ getFieldValue }) => ({
-                validator(_, value) {
-                  if (!value || getFieldValue('novaSenha') === value) {
-                    return Promise.resolve();
-                  }
-                  return Promise.reject(new Error('As senhas não coincidem.'));
-                },
-              }),
-            ]}
-          >
-            <Input.Password
-              prefix={<KeyOutlined style={{ color: '#59615C' }} />}
-              placeholder="Repita a nova senha"
-            />
-          </Form.Item>
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
-            <Button disabled={salvandoSenha} onClick={() => setModalSenhaOpen(false)}>
-              Cancelar
-            </Button>
-            <Button
-              type="primary"
-              htmlType="submit"
-              loading={salvandoSenha}
-              style={{ background: '#1B5E3A', borderColor: '#1B5E3A' }}
-            >
-              Atualizar Senha
-            </Button>
-          </div>
-        </Form>
-      </Modal>
+      {/* MODAL MEU PERFIL (FOTO, NOME COMPLETO E TROCA DE SENHA) */}
+      <PerfilModal open={modalPerfilOpen} onClose={() => setModalPerfilOpen(false)} />
     </Layout>
   );
 };
