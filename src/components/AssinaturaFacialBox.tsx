@@ -19,6 +19,8 @@ interface Props {
   cpfAluno: string;
   nomeAluno: string;
   habilitado: boolean;
+  fotoReferenciaBase64?: string;
+  exigirComparacaoCadastro?: boolean;
   assinaturaAtual?: ResultadoAssinaturaFacial;
   onAssinado: (resultado: ResultadoAssinaturaFacial | undefined) => void;
 }
@@ -27,6 +29,8 @@ export const AssinaturaFacialBox: React.FC<Props> = ({
   cpfAluno,
   nomeAluno,
   habilitado,
+  fotoReferenciaBase64,
+  exigirComparacaoCadastro = false,
   assinaturaAtual,
   onAssinado,
 }) => {
@@ -51,6 +55,10 @@ export const AssinaturaFacialBox: React.FC<Props> = ({
   const abrirCamera = async () => {
     if (!habilitado) {
       message.warning('Primeiro marque a confirmação de leitura da Lei nº 5.103/2017 e do Decreto nº 6.892/2019.');
+      return;
+    }
+    if (exigirComparacaoCadastro && !fotoReferenciaBase64) {
+      message.warning('Cadastre sua foto em "Meu Perfil" no topo da tela antes de realizar a assinatura facial.');
       return;
     }
     setErroCamera(null);
@@ -88,7 +96,12 @@ export const AssinaturaFacialBox: React.FC<Props> = ({
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       const fotoBase64 = canvas.toDataURL('image/jpeg', 0.85);
 
-      const resultado = await validarEAssinarComRosto(fotoBase64, cpfAluno, nomeAluno);
+      const resultado = await validarEAssinarComRosto(
+        fotoBase64,
+        cpfAluno,
+        nomeAluno,
+        fotoReferenciaBase64
+      );
       pararCamera();
       onAssinado(resultado);
       message.success('Assinatura digital por reconhecimento facial validada com sucesso!');
@@ -168,6 +181,15 @@ export const AssinaturaFacialBox: React.FC<Props> = ({
       <div style={{ textAlign: 'center', padding: '8px 0' }}>
         {erroCamera && (
           <Alert type="error" showIcon message={erroCamera} style={{ marginBottom: 14, textAlign: 'left' }} />
+        )}
+        {exigirComparacaoCadastro && !fotoReferenciaBase64 && (
+          <Alert
+            type="warning"
+            showIcon
+            message="Foto de perfil obrigatória para validar sua assinatura"
+            description="Antes de assinar digitalmente, clique em 'Meu Perfil' no topo da tela e envie a foto do seu rosto. A assinatura facial será comparada com a foto cadastrada."
+            style={{ marginBottom: 14, textAlign: 'left' }}
+          />
         )}
 
         {!cameraAberta ? (

@@ -35,6 +35,7 @@ import {
   WarningOutlined,
 } from '@ant-design/icons';
 import { useApp } from '../context/AppContext';
+import { useAuth } from '../context/AuthContext';
 import type { FaixaReembolso, AlunoCadastro, MembroFamiliar } from '../types';
 import { gerarPdfRequerimento } from '../services/pdfService';
 import { uploadDocumentoTransporte } from '../services/storageService';
@@ -57,6 +58,7 @@ const { Title, Text, Paragraph } = Typography;
 const { Option } = Select;
 
 export const RecadastroFase1: React.FC = () => {
+  const { user } = useAuth();
   const { alunoAtual, atualizarCadastroAluno, configPrazos } = useApp();
   const janelaRecadastro = avaliarJanelaRecadastro(configPrazos);
   const dataAtualizacaoAluno = alunoAtual.dataAtualizacao
@@ -317,14 +319,16 @@ export const RecadastroFase1: React.FC = () => {
           </Text>
         </div>
 
-        <Button
-          icon={<FilePdfOutlined />}
-          loading={gerandoPdf}
-          onClick={handleBaixarPdfOficial}
-          style={{ borderColor: '#1B5E3A', color: '#1B5E3A', fontWeight: 600 }}
-        >
-          Baixar PDF Oficial ({faixaDesejada === '100%' ? 'Anexo II + III' : 'Anexo I'})
-        </Button>
+        {alunoAtual.status === 'APROVADO' && (
+          <Button
+            icon={<FilePdfOutlined />}
+            loading={gerandoPdf}
+            onClick={handleBaixarPdfOficial}
+            style={{ borderColor: '#1B5E3A', color: '#1B5E3A', fontWeight: 600 }}
+          >
+            Baixar PDF Oficial ({faixaDesejada === '100%' ? 'Anexo II + III' : 'Anexo I'})
+          </Button>
+        )}
       </div>
 
       <Alert
@@ -380,23 +384,12 @@ export const RecadastroFase1: React.FC = () => {
           showIcon
           icon={<CheckCircleOutlined style={{ fontSize: 24, color: '#1B5E3A' }} />}
           message="Requerimento Encaminhado para Homologação"
-          description="Seu requerimento foi protocolado e será auditado pela equipe técnica da Secretaria Municipal da Educação. Você já pode baixar o PDF oficial preenchido no modelo idêntico da Prefeitura."
+          description="Seu requerimento foi protocolado e será auditado pela equipe técnica da Secretaria Municipal da Educação. O PDF oficial timbrado será liberado automaticamente após o deferimento pela SEMEC."
           style={{ borderRadius: 6, padding: 20, border: '1px solid #C8E6C9', background: '#E8F5E9' }}
           action={
-            <Space direction="vertical">
-              <Button
-                type="primary"
-                icon={<FilePdfOutlined />}
-                loading={gerandoPdf}
-                style={{ background: '#1B5E3A', borderColor: '#1B5E3A' }}
-                onClick={handleBaixarPdfOficial}
-              >
-                Baixar PDF Oficial Preenchido
-              </Button>
-              <Button size="small" onClick={() => setEnviadoSucesso(false)}>
-                Revisar Requerimento
-              </Button>
-            </Space>
+            <Button size="small" onClick={() => setEnviadoSucesso(false)}>
+              Revisar Requerimento
+            </Button>
           }
         />
       ) : (
@@ -956,6 +949,8 @@ export const RecadastroFase1: React.FC = () => {
               cpfAluno={cpfWatch}
               nomeAluno={nomeWatch}
               habilitado={leuLeiEDecreto}
+              fotoReferenciaBase64={user?.fotoFacialBase64}
+              exigirComparacaoCadastro={user?.role === 'ALUNO'}
               assinaturaAtual={assinaturaFacial}
               onAssinado={(res) => setAssinaturaFacial(res)}
             />
@@ -971,7 +966,7 @@ export const RecadastroFase1: React.FC = () => {
             ) : <span />}
 
             <Space>
-              {currentStep === 3 && (
+              {currentStep === 3 && alunoAtual.status === 'APROVADO' && (
                 <Button
                   size="large"
                   icon={<FilePdfOutlined />}

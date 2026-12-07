@@ -577,14 +577,20 @@ export const AreaAluno: React.FC = () => {
                                   <Tag color="success" icon={<LockOutlined />} style={{ margin: 0, padding: '4px 10px' }}>
                                     Mês {mesReferencia} Fechado
                                   </Tag>
-                                  <Button
-                                    type="primary"
-                                    icon={<FilePdfOutlined />}
-                                    style={{ background: '#1B5E3A', borderColor: '#1B5E3A', fontWeight: 600 }}
-                                    onClick={handleGerarAnexoConsolidado}
-                                  >
-                                    Gerar Anexo IV Consolidado (PDF)
-                                  </Button>
+                                  {protocolosDoMesAtual.every((p) => p.status === 'APROVADO_PAGAMENTO') ? (
+                                    <Button
+                                      type="primary"
+                                      icon={<FilePdfOutlined />}
+                                      style={{ background: '#1B5E3A', borderColor: '#1B5E3A', fontWeight: 600 }}
+                                      onClick={handleGerarAnexoConsolidado}
+                                    >
+                                      Gerar Anexo IV Consolidado (PDF)
+                                    </Button>
+                                  ) : (
+                                    <Tag color="processing" style={{ margin: 0, padding: '4px 10px' }}>
+                                      Aguardando deferimento da SEMEC para liberar Anexo IV
+                                    </Tag>
+                                  )}
                                 </>
                               )}
                             </Space>

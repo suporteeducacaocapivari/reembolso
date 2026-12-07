@@ -566,18 +566,24 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({
             }
             action={
               protocoloJaFechadoNoMes ? (
-                <Button
-                  type="primary"
-                  icon={<FilePdfOutlined />}
-                  style={{ background: '#1B5E3A', borderColor: '#1B5E3A' }}
-                  onClick={() =>
-                    gerarPdfAnexoIV(protocoloJaFechadoNoMes, alunoAtual)
-                      .then(() => message.success('Anexo IV consolidado baixado em PDF!'))
-                      .catch(() => message.error('Erro ao gerar o PDF do Anexo IV.'))
-                  }
-                >
-                  Baixar Anexo IV (PDF)
-                </Button>
+                protocoloJaFechadoNoMes.status === 'APROVADO_PAGAMENTO' ? (
+                  <Button
+                    type="primary"
+                    icon={<FilePdfOutlined />}
+                    style={{ background: '#1B5E3A', borderColor: '#1B5E3A' }}
+                    onClick={() =>
+                      gerarPdfAnexoIV(protocoloJaFechadoNoMes, alunoAtual)
+                        .then(() => message.success('Anexo IV consolidado baixado em PDF!'))
+                        .catch(() => message.error('Erro ao gerar o PDF do Anexo IV.'))
+                    }
+                  >
+                    Baixar Anexo IV (PDF)
+                  </Button>
+                ) : (
+                  <Tag color="processing" style={{ margin: 0, padding: '4px 10px' }}>
+                    Anexo IV disponível após deferimento
+                  </Tag>
+                )
               ) : undefined
             }
             style={{ marginBottom: 18, borderRadius: 6 }}
@@ -837,21 +843,12 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({
           </div>
 
           <Space direction="vertical" style={{ width: '100%' }}>
-            {protocoloGerado && (
-              <Button
-                icon={<FilePdfOutlined />}
-                size="large"
-                block
-                style={{ borderColor: '#1B5E3A', color: '#1B5E3A', fontWeight: 600 }}
-                onClick={() =>
-                  gerarPdfAnexoIV(protocoloGerado, alunoAtual)
-                    .then(() => message.success('Anexo IV baixado em PDF!'))
-                    .catch(() => message.error('Erro ao gerar PDF.'))
-                }
-              >
-                Baixar Anexo IV Consolidado (PDF)
-              </Button>
-            )}
+            <Alert
+              type="info"
+              showIcon
+              message="O Anexo IV em PDF será liberado automaticamente após a auditoria e deferimento pela SEMEC."
+              style={{ textAlign: 'left', borderRadius: 6 }}
+            />
             <Button
               type="primary"
               size="large"

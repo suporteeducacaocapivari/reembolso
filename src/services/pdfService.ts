@@ -55,7 +55,12 @@ export async function gerarPdfRequerimento(aluno: AlunoCadastro): Promise<void> 
   const pdfDoc = await PDFDocument.load(existingPdfBytes);
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-  const textColor = rgb(0.08, 0.1, 0.12);
+  // Cor azul caneta institucional para todos os campos digitados
+  const textColor = rgb(0.05, 0.24, 0.65);
+
+  const carimboFacial = aluno.assinaturaFacial
+    ? `Assinado facialmente | ${aluno.assinaturaFacial.hashAssinatura} | ${dayjs(aluno.assinaturaFacial.dataHora).format('DD/MM/YYYY HH:mm')}`
+    : undefined;
 
   const pages = pdfDoc.getPages();
   const page1 = pages[0];
@@ -110,11 +115,18 @@ export async function gerarPdfRequerimento(aluno: AlunoCadastro): Promise<void> 
     drawText(page1, mesNome, 195, 585, 10);
     drawText(page1, ano, 310, 585, 10);
 
+    if (carimboFacial) {
+      drawText(page1, carimboFacial, 128, 616, 7.5, true);
+    }
+
     drawText(page1, aluno.telefone, 165, 646, 10);
     drawText(page1, aluno.email, 165, 661, 10);
 
     // ================= PÁGINA 2: TERMO DE CIÊNCIA (75%) =================
     if (pages.length >= 2) {
+      if (carimboFacial) {
+        drawText(pages[1], carimboFacial, 92, 684, 7.0, true);
+      }
       drawText(pages[1], dataFormatada, 455, 684, 10);
     }
   } else {
@@ -142,11 +154,18 @@ export async function gerarPdfRequerimento(aluno: AlunoCadastro): Promise<void> 
     drawText(page1, mesNome, 195, 597, 10);
     drawText(page1, ano, 310, 597, 10);
 
+    if (carimboFacial) {
+      drawText(page1, carimboFacial, 128, 628, 7.5, true);
+    }
+
     drawText(page1, aluno.telefone, 165, 659, 10);
     drawText(page1, aluno.email, 165, 674, 10);
 
     // ================= PÁGINA 2: TERMO DE CIÊNCIA (100%) =================
     if (pages.length >= 2) {
+      if (carimboFacial) {
+        drawText(pages[1], carimboFacial, 92, 695, 7.0, true);
+      }
       drawText(pages[1], dataFormatada, 455, 695, 10);
     }
 
@@ -177,6 +196,9 @@ export async function gerarPdfRequerimento(aluno: AlunoCadastro): Promise<void> 
       drawText(page3, ano, 308, 544, 10);
       drawText(page3, aluno.rg, 96, 595, 10);
       drawText(page3, aluno.cpf, 96, 620, 10);
+      if (carimboFacial) {
+        drawText(page3, carimboFacial, 96, 645, 7.0, true);
+      }
     }
   }
 
@@ -202,7 +224,8 @@ export async function gerarPdfAnexoIV(
   const pdfDoc = await PDFDocument.load(existingPdfBytes);
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-  const textColor = rgb(0.08, 0.1, 0.12);
+  // Cor azul caneta institucional para todos os campos digitados
+  const textColor = rgb(0.05, 0.24, 0.65);
 
   const page = pdfDoc.getPages()[0];
   const { height } = page.getSize();
