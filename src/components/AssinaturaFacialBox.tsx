@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Card, Button, Alert, Space, Typography, Tag, Spin, Progress, message } from 'antd';
+import { Card, Button, Alert, Space, Typography, Tag, Spin, Progress, Modal, message } from 'antd';
 import {
   CameraOutlined,
   CheckCircleOutlined,
@@ -26,7 +26,7 @@ import {
   type FrameFrontalCandidato,
   type ResultadoAssinaturaFacial,
 } from '../services/faceAuthService';
-import { ModalOrientacoesFaciais } from './ModalOrientacoesFaciais';
+import { ConteudoOrientacoesFaciais } from './ModalOrientacoesFaciais';
 
 const { Text } = Typography;
 
@@ -41,6 +41,7 @@ interface Props {
   modo?: 'CADASTRO' | 'ASSINATURA';
   tituloCustomizado?: string;
   descricaoCustomizada?: string;
+  renderTrigger?: (abrirReconhecimento: () => void) => React.ReactNode;
 }
 
 interface ConfigDesafio {
@@ -142,6 +143,7 @@ export const AssinaturaFacialBox: React.FC<Props> = ({
   modo,
   tituloCustomizado,
   descricaoCustomizada,
+  renderTrigger,
 }) => {
   const modoEfetivo: 'CADASTRO' | 'ASSINATURA' =
     modo || (fotoReferenciaBase64 ? 'ASSINATURA' : 'CADASTRO');
@@ -155,7 +157,6 @@ export const AssinaturaFacialBox: React.FC<Props> = ({
   const sessaoIdRef = useRef(0);
   const finalizandoRef = useRef(false);
 
-  // Estado interno da máquina de prova de vida em refs para zero atraso entre frames
   const desafiosRef = useRef<DesafioProvaVida[]>(montarSequenciaDesafios(modoEfetivo));
   const indiceDesafioRef = useRef(0);
   const holdMsAcumuladoRef = useRef(0);
@@ -167,7 +168,8 @@ export const AssinaturaFacialBox: React.FC<Props> = ({
   const framesFinaisRef = useRef<FrameFrontalCandidato[]>([]);
   const ultimoFrameFinalTsRef = useRef(0);
 
-  const [modalOrientacoesOpen, setModalOrientacoesOpen] = useState(false);
+  const [modalAberto, setModalAberto] = useState(false);
+  const [etapaModal, setEtapaModal] = useState<'ORIENTACOES' | 'CAMERA'>('ORIENTACOES');
   const [motorPronto, setMotorPronto] = useState<boolean>(() => isMotorFacialCarregado());
   const [carregandoMotor, setCarregandoMotor] = useState(false);
   const [erroMotor, setErroMotor] = useState<string | null>(null);
@@ -194,7 +196,7 @@ export const AssinaturaFacialBox: React.FC<Props> = ({
     }
   }, []);
 
-  const pararCamera = useCallback(() => {
+  const pararCameraEFecharModal = useCallback(() => {
     sessaoIdRef.current += 1;
     limparTimerLoop();
     finalizandoRef.current = false;
@@ -204,6 +206,8 @@ export const AssinaturaFacialBox: React.FC<Props> = ({
     }
     setCameraAberta(false);
     setProcessando(false);
+    setModalAberto(false);
+    setEtapaModal('ORIENTACOES');
   }, [limparTimerLoop]);
 
   useEffect(() => {
@@ -280,7 +284,6 @@ export const AssinaturaFacialBox: React.FC<Props> = ({
           throw new Error('Não foi possível capturar um frame frontal nítido. Tente novamente.');
         }
 
-        // Seleciona o frame final mais nítido e bem iluminado como foto principal
         const melhorFinal = candidatosFinais.reduce((melhor, atual) => {
           const notaMelhor = melhor.sharpness * melhor.score;
           const notaAtual = atual.sharpness * atual.score;
@@ -313,7 +316,7 @@ export const AssinaturaFacialBox: React.FC<Props> = ({
         );
 
         if (sessaoId !== sessaoIdRef.current) return;
-        pararCamera();
+        pararCameraEFecharModal();
         onAssinado(resultado);
         message.success(
           modoEfetivo === 'CADASTRO'
@@ -338,7 +341,7 @@ export const AssinaturaFacialBox: React.FC<Props> = ({
       modoEfetivo,
       nomeAluno,
       onAssinado,
-      pararCamera,
+      pararCameraEFecharModal,
     ]
   );
 
@@ -360,7 +363,6 @@ export const AssinaturaFacialBox: React.FC<Props> = ({
         return;
       }
 
-      // Atualiza média móvel curta (3 últimos frames) para estabilizar leitura angular
       const hist = historicoSuaveRef.current;
       hist.push({
         yaw: analise.yawDeg,
@@ -394,12 +396,10 @@ export const AssinaturaFacialBox: React.FC<Props> = ({
           dicaDirecao = 'Deixe o rosto reto, olhando diretamente para a câmera.';
         }
       } else if (desafioAtual === 'ESQUERDA') {
-        // Na câmera bruta sem flip, virar para a esquerda do usuário produz yaw negativo
         atingiuAlvo = deltaYaw <= -13;
         if (!atingiuAlvo && deltaYaw >= 10) {
           dicaDirecao = 'Você virou para o outro lado — vire suavemente para a sua ESQUERDA.';
         }
-        // Durante rotação lateral, ignora aviso de "centralize" se o rosto segue visível
         if (avisoEfetivo?.includes('Centralize')) avisoEfetivo = null;
       } else if (desafioAtual === 'DIREITA') {
         atingiuAlvo = deltaYaw >= 13;
@@ -463,7 +463,6 @@ export const AssinaturaFacialBox: React.FC<Props> = ({
         }
       }
 
-      // Timeout de auxílio se o usuário demorar > 12s na mesma etapa
       if (!dicaDirecao && agora - inicioEtapaTsRef.current > 12000 && !atingiuAlvo) {
         dicaDirecao = `Dica: ${meta.subinstrucao}`;
       }
@@ -559,7 +558,7 @@ export const AssinaturaFacialBox: React.FC<Props> = ({
     [limparTimerLoop, processarEtapaFrame]
   );
 
-  const solicitarInicioReconhecimento = () => {
+  const solicitarInicioReconhecimento = useCallback(() => {
     if (!habilitado) {
       message.warning(
         'Primeiro conclua os requisitos anteriores para liberar o reconhecimento facial.'
@@ -573,13 +572,20 @@ export const AssinaturaFacialBox: React.FC<Props> = ({
       return;
     }
     setErroCamera(null);
-    setModalOrientacoesOpen(true);
+    setErroValidacao(null);
+    setEtapaModal('ORIENTACOES');
+    setModalAberto(true);
     void prepararMotorEmSegundoPlano();
-  };
+  }, [exigirComparacaoCadastro, fotoReferenciaBase64, habilitado, prepararMotorEmSegundoPlano]);
 
   const confirmarEIniciarCamera = async () => {
-    setModalOrientacoesOpen(false);
+    if (cameraAberta && streamRef.current) {
+      setEtapaModal('CAMERA');
+      return;
+    }
+
     setErroCamera(null);
+    setEtapaModal('CAMERA');
     setProcessando(true);
 
     try {
@@ -633,74 +639,12 @@ export const AssinaturaFacialBox: React.FC<Props> = ({
 
   const tentarNovamenteNaCamera = () => {
     if (!cameraAberta) {
-      solicitarInicioReconhecimento();
+      void confirmarEIniciarCamera();
       return;
     }
     resetarSequenciaProvaVida();
     iniciarLoopDeteccao(sessaoIdRef.current);
   };
-
-  if (assinaturaAtual) {
-    return (
-      <Card
-        size="small"
-        style={{
-          background: '#E8F5E9',
-          border: '1px solid #C8E6C9',
-          borderRadius: 6,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-          <img
-            src={assinaturaAtual.fotoBase64}
-            alt="Biometria Facial"
-            style={{
-              width: 84,
-              height: 84,
-              borderRadius: '50%',
-              objectFit: 'cover',
-              border: '3px solid #1B5E3A',
-            }}
-          />
-          <div style={{ flex: 1, minWidth: 220 }}>
-            <Space wrap size={6} style={{ marginBottom: 4 }}>
-              <CheckCircleOutlined style={{ color: '#1B5E3A', fontSize: 16 }} />
-              <Text strong style={{ color: '#1B5E3A', fontSize: 14 }}>
-                {modoEfetivo === 'CADASTRO'
-                  ? 'Biometria Facial e Foto de Perfil Validadas'
-                  : 'Assinatura Digital por Reconhecimento Facial Validada'}
-              </Text>
-              <Tag color="green">
-                {assinaturaAtual.motor === 'UNIFACE_API' ? 'UniFace ArcFace' : 'Biometria Neural'} •{' '}
-                {(assinaturaAtual.scoreConfianca * 100).toFixed(0)}%
-              </Tag>
-              {assinaturaAtual.provaVidaValidada && (
-                <Tag color="cyan">Prova de Vida Confirmada</Tag>
-              )}
-            </Space>
-            <div style={{ fontSize: 12, color: '#1F2421' }}>
-              <strong>Código Hash Biométrico:</strong>{' '}
-              <Text code>{assinaturaAtual.hashAssinatura}</Text>
-            </div>
-            <div style={{ fontSize: 12, color: '#59615C' }}>
-              Validado para <strong>{nomeAluno}</strong> (CPF: {cpfAluno}) em{' '}
-              {dayjs(assinaturaAtual.dataHora).format('DD/MM/YYYY [às] HH:mm:ss')}
-            </div>
-          </div>
-          <Button
-            size="small"
-            icon={<ReloadOutlined />}
-            onClick={() => {
-              onAssinado(undefined);
-              solicitarInicioReconhecimento();
-            }}
-          >
-            Refazer Captura
-          </Button>
-        </div>
-      </Card>
-    );
-  }
 
   const desafioAtivo = desafiosUi[indiceDesafioUi] || 'CENTRALIZAR';
   const metaAtiva = DESAFIOS_META[desafioAtivo];
@@ -713,7 +657,6 @@ export const AssinaturaFacialBox: React.FC<Props> = ({
     ? '#2E7D32'
     : '#C99B53';
 
-  // Perímetro aproximado da elipse (cx=170, cy=135, rx=84, ry=108)
   const rx = 84;
   const ry = 108;
   const perimetroElipse = 2 * Math.PI * Math.sqrt((rx * rx + ry * ry) / 2);
@@ -721,424 +664,517 @@ export const AssinaturaFacialBox: React.FC<Props> = ({
 
   return (
     <>
-      <Card
-        size="small"
-        style={{
-          background: '#F9F7F2',
-          border: '1px solid #E6E0D4',
-          borderRadius: 6,
+      {renderTrigger ? (
+        renderTrigger(solicitarInicioReconhecimento)
+      ) : assinaturaAtual ? (
+        <Card
+          size="small"
+          style={{
+            background: '#E8F5E9',
+            border: '1px solid #C8E6C9',
+            borderRadius: 6,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+            <img
+              src={assinaturaAtual.fotoBase64}
+              alt="Biometria Facial"
+              style={{
+                width: 84,
+                height: 84,
+                borderRadius: '50%',
+                objectFit: 'cover',
+                border: '3px solid #1B5E3A',
+              }}
+            />
+            <div style={{ flex: 1, minWidth: 220 }}>
+              <Space wrap size={6} style={{ marginBottom: 4 }}>
+                <CheckCircleOutlined style={{ color: '#1B5E3A', fontSize: 16 }} />
+                <Text strong style={{ color: '#1B5E3A', fontSize: 14 }}>
+                  {modoEfetivo === 'CADASTRO'
+                    ? 'Biometria Facial e Foto de Perfil Validadas'
+                    : 'Assinatura Digital por Reconhecimento Facial Validada'}
+                </Text>
+                <Tag color="green">
+                  {assinaturaAtual.motor === 'UNIFACE_API' ? 'UniFace ArcFace' : 'Biometria Neural'} •{' '}
+                  {(assinaturaAtual.scoreConfianca * 100).toFixed(0)}%
+                </Tag>
+                {assinaturaAtual.provaVidaValidada && (
+                  <Tag color="cyan">Prova de Vida Confirmada</Tag>
+                )}
+              </Space>
+              <div style={{ fontSize: 12, color: '#1F2421' }}>
+                <strong>Código Hash Biométrico:</strong>{' '}
+                <Text code>{assinaturaAtual.hashAssinatura}</Text>
+              </div>
+              <div style={{ fontSize: 12, color: '#59615C' }}>
+                Validado para <strong>{nomeAluno}</strong> (CPF: {cpfAluno}) em{' '}
+                {dayjs(assinaturaAtual.dataHora).format('DD/MM/YYYY [às] HH:mm:ss')}
+              </div>
+            </div>
+            <Button
+              size="small"
+              icon={<ReloadOutlined />}
+              onClick={solicitarInicioReconhecimento}
+            >
+              Refazer Captura
+            </Button>
+          </div>
+        </Card>
+      ) : (
+        <Card
+          size="small"
+          style={{
+            background: '#F9F7F2',
+            border: '1px solid #E6E0D4',
+            borderRadius: 6,
+          }}
+        >
+          <div style={{ textAlign: 'center', padding: '8px 0' }}>
+            {exigirComparacaoCadastro && !fotoReferenciaBase64 && (
+              <Alert
+                type="warning"
+                showIcon
+                message="Foto de perfil obrigatória para validar sua assinatura"
+                description="Antes de assinar digitalmente, clique em 'Meu Perfil' no topo da tela e conclua seu reconhecimento facial. A assinatura será comparada com a foto cadastrada."
+                style={{ marginBottom: 14, textAlign: 'left' }}
+              />
+            )}
+
+            <div
+              style={{
+                width: 72,
+                height: 72,
+                borderRadius: '50%',
+                background: '#FFFFFF',
+                border: '2px dashed #1B5E3A',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginBottom: 12,
+              }}
+            >
+              <UserOutlined style={{ fontSize: 32, color: '#1B5E3A' }} />
+            </div>
+            <div style={{ fontWeight: 700, color: '#1F2421', marginBottom: 4 }}>
+              {tituloCustomizado ||
+                (modoEfetivo === 'CADASTRO'
+                  ? 'Cadastro Biométrico com Prova de Vida'
+                  : 'Assinatura Digital via Reconhecimento Facial')}
+            </div>
+            <Text
+              type="secondary"
+              style={{
+                fontSize: 12.5,
+                display: 'block',
+                marginBottom: 14,
+                maxWidth: 460,
+                marginInline: 'auto',
+              }}
+            >
+              {descricaoCustomizada ||
+                (modoEfetivo === 'CADASTRO'
+                  ? 'Esta captura com movimentos guiados definirá sua foto oficial de perfil e garantirá a validação segura das suas assinaturas.'
+                  : 'Realize os movimentos guiados na câmera em local iluminado para confirmar sua identidade e assinar digitalmente.')}
+            </Text>
+            <Button
+              type="primary"
+              size="large"
+              icon={<CameraOutlined />}
+              disabled={!habilitado || (exigirComparacaoCadastro && !fotoReferenciaBase64)}
+              style={{ background: '#1B5E3A', borderColor: '#1B5E3A' }}
+              onClick={solicitarInicioReconhecimento}
+            >
+              {modoEfetivo === 'CADASTRO'
+                ? 'Iniciar Reconhecimento Facial'
+                : 'Iniciar Assinatura Facial'}
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      {/* Pop-up Único e Responsivo (Orientações + Câmera ao Vivo com Prova de Vida) */}
+      <Modal
+        className="semec-facial-modal"
+        open={modalAberto}
+        onCancel={pararCameraEFecharModal}
+        footer={null}
+        centered
+        width={etapaModal === 'ORIENTACOES' ? 500 : 450}
+        style={{ maxWidth: 'calc(100vw - 16px)', paddingBottom: 0 }}
+        styles={{
+          body: {
+            padding: '12px 14px',
+            maxHeight: '86dvh',
+            overflowY: 'auto',
+          },
         }}
+        maskClosable={false}
+        zIndex={1100}
+        destroyOnHidden
+        title={
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <SafetyCertificateOutlined style={{ color: '#1B5E3A', fontSize: 19 }} />
+            <span
+              style={{
+                fontFamily: "'Merriweather', serif",
+                fontWeight: 700,
+                fontSize: 15,
+                color: '#1F2421',
+              }}
+            >
+              {etapaModal === 'ORIENTACOES'
+                ? 'Orientações para Reconhecimento Facial'
+                : modoEfetivo === 'CADASTRO'
+                ? 'Reconhecimento Facial — Foto do Perfil'
+                : 'Assinatura Digital — Prova de Vida'}
+            </span>
+          </div>
+        }
       >
-        <div style={{ textAlign: 'center', padding: '8px 0' }}>
-          {erroCamera && (
-            <Alert
-              type="error"
-              showIcon
-              message={erroCamera}
-              style={{ marginBottom: 14, textAlign: 'left' }}
-            />
-          )}
+        {etapaModal === 'ORIENTACOES' ? (
+          <ConteudoOrientacoesFaciais
+            modo={modoEfetivo}
+            motorPronto={motorPronto}
+            carregandoMotor={carregandoMotor}
+            erroMotor={erroMotor}
+            textoConfirmar={cameraAberta ? 'Voltar para Câmera' : 'Entendi, Iniciar Câmera'}
+            onCancelar={pararCameraEFecharModal}
+            onConfirmar={() => void confirmarEIniciarCamera()}
+          />
+        ) : (
+          <div style={{ textAlign: 'center' }}>
+            {erroCamera && (
+              <Alert
+                type="error"
+                showIcon
+                message="Não foi possível abrir a câmera"
+                description={erroCamera}
+                style={{ marginBottom: 12, textAlign: 'left', borderRadius: 6 }}
+                action={
+                  <Button
+                    size="small"
+                    type="primary"
+                    style={{ background: '#1B5E3A', borderColor: '#1B5E3A' }}
+                    onClick={() => void confirmarEIniciarCamera()}
+                  >
+                    Tentar de Novo
+                  </Button>
+                }
+              />
+            )}
 
-          {exigirComparacaoCadastro && !fotoReferenciaBase64 && (
-            <Alert
-              type="warning"
-              showIcon
-              message="Foto de perfil obrigatória para validar sua assinatura"
-              description="Antes de assinar digitalmente, clique em 'Meu Perfil' no topo da tela e conclua seu reconhecimento facial. A assinatura será comparada com a foto cadastrada."
-              style={{ marginBottom: 14, textAlign: 'left' }}
-            />
-          )}
-
-          {!cameraAberta ? (
-            <Spin spinning={processando} tip="Inicializando reconhecimento facial...">
-              <div>
+            <Spin spinning={processando} tip="Validando biometria facial com rede neural...">
+              {/* Banner do passo atual */}
+              <div
+                style={{
+                  margin: '0 auto 8px',
+                  padding: '8px 12px',
+                  borderRadius: 8,
+                  background: noAlvoUi ? '#E8F5E9' : '#F9F7F2',
+                  border: `1.5px solid ${noAlvoUi ? '#1B5E3A' : '#C99B53'}`,
+                  transition: 'all 0.2s ease',
+                }}
+              >
                 <div
                   style={{
-                    width: 72,
-                    height: 72,
-                    borderRadius: '50%',
-                    background: '#FFFFFF',
-                    border: '2px dashed #1B5E3A',
-                    display: 'inline-flex',
+                    display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    marginBottom: 12,
+                    gap: 8,
+                    color: noAlvoUi ? '#1B5E3A' : '#1F2421',
+                    fontWeight: 700,
+                    fontSize: 14.5,
                   }}
                 >
-                  <UserOutlined style={{ fontSize: 32, color: '#1B5E3A' }} />
+                  <span style={{ fontSize: 16 }}>{iconeDesafio(desafioAtivo)}</span>
+                  <span>{metaAtiva.instrucao}</span>
                 </div>
-                <div style={{ fontWeight: 700, color: '#1F2421', marginBottom: 4 }}>
-                  {tituloCustomizado ||
-                    (modoEfetivo === 'CADASTRO'
-                      ? 'Cadastro Biométrico com Prova de Vida'
-                      : 'Assinatura Digital via Reconhecimento Facial')}
+                <div style={{ fontSize: 12, color: '#59615C', marginTop: 2 }}>
+                  {dicaDirecaoUi || metaAtiva.subinstrucao}
                 </div>
-                <Text
-                  type="secondary"
-                  style={{
-                    fontSize: 12.5,
-                    display: 'block',
-                    marginBottom: 14,
-                    maxWidth: 460,
-                    marginInline: 'auto',
-                  }}
-                >
-                  {descricaoCustomizada ||
-                    (modoEfetivo === 'CADASTRO'
-                      ? 'Esta captura com movimentos guiados definirá sua foto oficial de perfil e garantirá a validação segura das suas assinaturas.'
-                      : 'Realize os movimentos guiados na câmera em local iluminado para confirmar sua identidade e assinar digitalmente.')}
-                </Text>
-                <Space wrap>
-                  <Button
-                    type="primary"
-                    size="large"
-                    icon={<CameraOutlined />}
-                    disabled={!habilitado || (exigirComparacaoCadastro && !fotoReferenciaBase64)}
-                    style={{ background: '#1B5E3A', borderColor: '#1B5E3A' }}
-                    onClick={solicitarInicioReconhecimento}
-                  >
-                    {modoEfetivo === 'CADASTRO'
-                      ? 'Iniciar Reconhecimento Facial'
-                      : 'Iniciar Assinatura Facial'}
-                  </Button>
-                </Space>
+                <Progress
+                  percent={percentualGeral}
+                  showInfo={false}
+                  strokeColor="#1B5E3A"
+                  trailColor="#E6E0D4"
+                  size="small"
+                  style={{ marginTop: 5, marginBottom: 0 }}
+                />
               </div>
-            </Spin>
-          ) : (
-            <div>
-              <Spin spinning={processando} tip="Validando biometria facial com rede neural...">
-                {/* Banner do passo atual */}
-                <div
+
+              {/* Viewport da Câmera dimensionado para caber inteiro no celular */}
+              <div
+                style={{
+                  position: 'relative',
+                  display: 'inline-block',
+                  width: '100%',
+                  maxWidth: 340,
+                  aspectRatio: '4 / 3',
+                  maxHeight: '44dvh',
+                  borderRadius: 10,
+                  overflow: 'hidden',
+                  border: `2.5px solid ${corArco}`,
+                  background: '#000',
+                }}
+              >
+                <video
+                  ref={videoRef}
+                  playsInline
+                  muted
                   style={{
-                    maxWidth: 380,
-                    margin: '0 auto 10px',
-                    padding: '10px 14px',
-                    borderRadius: 8,
-                    background: noAlvoUi ? '#E8F5E9' : '#FFFFFF',
-                    border: `1.5px solid ${noAlvoUi ? '#1B5E3A' : '#C99B53'}`,
-                    transition: 'all 0.2s ease',
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'cover',
+                    display: 'block',
+                    transform: 'scaleX(-1)',
+                  }}
+                />
+
+                <svg
+                  viewBox="0 0 340 270"
+                  preserveAspectRatio="none"
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    width: '100%',
+                    height: '100%',
+                    pointerEvents: 'none',
                   }}
                 >
+                  <defs>
+                    <mask id={maskId}>
+                      <rect width="340" height="270" fill="white" />
+                      <ellipse cx="170" cy="135" rx={rx} ry={ry} fill="black" />
+                    </mask>
+                  </defs>
+                  <rect
+                    width="340"
+                    height="270"
+                    fill="rgba(18, 24, 20, 0.45)"
+                    mask={`url(#${maskId})`}
+                  />
+                  <ellipse
+                    cx="170"
+                    cy="135"
+                    rx={rx}
+                    ry={ry}
+                    fill="none"
+                    stroke="rgba(255,255,255,0.45)"
+                    strokeWidth="2.5"
+                    strokeDasharray="6 4"
+                  />
+                  <ellipse
+                    cx="170"
+                    cy="135"
+                    rx={rx}
+                    ry={ry}
+                    fill="none"
+                    stroke={corArco}
+                    strokeWidth="4.5"
+                    strokeLinecap="round"
+                    strokeDasharray={perimetroElipse}
+                    strokeDashoffset={dashOffset}
+                    transform="rotate(-90 170 135)"
+                    style={{ transition: 'stroke-dashoffset 0.12s linear, stroke 0.2s ease' }}
+                  />
+                </svg>
+
+                {desafioAtivo === 'ESQUERDA' && (
                   <div
                     style={{
+                      position: 'absolute',
+                      left: 10,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'rgba(27, 94, 58, 0.9)',
+                      color: '#FFF',
+                      borderRadius: '50%',
+                      width: 36,
+                      height: 36,
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      gap: 8,
-                      color: noAlvoUi ? '#1B5E3A' : '#1F2421',
-                      fontWeight: 700,
-                      fontSize: 15,
+                      fontSize: 17,
                     }}
                   >
-                    <span style={{ fontSize: 17 }}>{iconeDesafio(desafioAtivo)}</span>
-                    <span>{metaAtiva.instrucao}</span>
+                    <ArrowLeftOutlined />
                   </div>
-                  <div style={{ fontSize: 12, color: '#59615C', marginTop: 2 }}>
-                    {dicaDirecaoUi || metaAtiva.subinstrucao}
-                  </div>
-                  <Progress
-                    percent={percentualGeral}
-                    showInfo={false}
-                    strokeColor="#1B5E3A"
-                    trailColor="#E6E0D4"
-                    size="small"
-                    style={{ marginTop: 6, marginBottom: 0 }}
-                  />
-                </div>
-
-                {/* Janela da Câmera com Máscara SVG e Setas Direcionais */}
-                <div
-                  style={{
-                    position: 'relative',
-                    display: 'inline-block',
-                    width: '100%',
-                    maxWidth: 360,
-                    aspectRatio: '4 / 3',
-                    borderRadius: 10,
-                    overflow: 'hidden',
-                    border: `2.5px solid ${corArco}`,
-                    background: '#000',
-                  }}
-                >
-                  <video
-                    ref={videoRef}
-                    playsInline
-                    muted
-                    style={{
-                      width: '100%',
-                      height: '100%',
-                      objectFit: 'cover',
-                      display: 'block',
-                      transform: 'scaleX(-1)',
-                    }}
-                  />
-
-                  <svg
-                    viewBox="0 0 340 270"
-                    preserveAspectRatio="none"
+                )}
+                {desafioAtivo === 'DIREITA' && (
+                  <div
                     style={{
                       position: 'absolute',
-                      inset: 0,
-                      width: '100%',
-                      height: '100%',
-                      pointerEvents: 'none',
+                      right: 10,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'rgba(27, 94, 58, 0.9)',
+                      color: '#FFF',
+                      borderRadius: '50%',
+                      width: 36,
+                      height: 36,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: 17,
                     }}
                   >
-                    <defs>
-                      <mask id={maskId}>
-                        <rect width="340" height="270" fill="white" />
-                        <ellipse cx="170" cy="135" rx={rx} ry={ry} fill="black" />
-                      </mask>
-                    </defs>
-                    <rect
-                      width="340"
-                      height="270"
-                      fill="rgba(18, 24, 20, 0.45)"
-                      mask={`url(#${maskId})`}
-                    />
-                    <ellipse
-                      cx="170"
-                      cy="135"
-                      rx={rx}
-                      ry={ry}
-                      fill="none"
-                      stroke="rgba(255,255,255,0.45)"
-                      strokeWidth="2.5"
-                      strokeDasharray="6 4"
-                    />
-                    <ellipse
-                      cx="170"
-                      cy="135"
-                      rx={rx}
-                      ry={ry}
-                      fill="none"
-                      stroke={corArco}
-                      strokeWidth="4.5"
-                      strokeLinecap="round"
-                      strokeDasharray={perimetroElipse}
-                      strokeDashoffset={dashOffset}
-                      transform="rotate(-90 170 135)"
-                      style={{ transition: 'stroke-dashoffset 0.12s linear, stroke 0.2s ease' }}
-                    />
-                  </svg>
-
-                  {/* Indicador direcional visual sobre a câmera */}
-                  {desafioAtivo === 'ESQUERDA' && (
-                    <div
-                      style={{
-                        position: 'absolute',
-                        left: 10,
-                        top: '50%',
-                        transform: 'translateY(-50%)',
-                        background: 'rgba(27, 94, 58, 0.9)',
-                        color: '#FFF',
-                        borderRadius: '50%',
-                        width: 38,
-                        height: 38,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: 18,
-                      }}
-                    >
-                      <ArrowLeftOutlined />
-                    </div>
-                  )}
-                  {desafioAtivo === 'DIREITA' && (
-                    <div
-                      style={{
-                        position: 'absolute',
-                        right: 10,
-                        top: '50%',
-                        transform: 'translateY(-50%)',
-                        background: 'rgba(27, 94, 58, 0.9)',
-                        color: '#FFF',
-                        borderRadius: '50%',
-                        width: 38,
-                        height: 38,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: 18,
-                      }}
-                    >
-                      <ArrowRightOutlined />
-                    </div>
-                  )}
-                  {desafioAtivo === 'CIMA' && (
-                    <div
-                      style={{
-                        position: 'absolute',
-                        top: 10,
-                        left: '50%',
-                        transform: 'translateX(-50%)',
-                        background: 'rgba(27, 94, 58, 0.9)',
-                        color: '#FFF',
-                        borderRadius: '50%',
-                        width: 38,
-                        height: 38,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: 18,
-                      }}
-                    >
-                      <ArrowUpOutlined />
-                    </div>
-                  )}
-                  {desafioAtivo === 'BAIXO' && (
-                    <div
-                      style={{
-                        position: 'absolute',
-                        bottom: 10,
-                        left: '50%',
-                        transform: 'translateX(-50%)',
-                        background: 'rgba(27, 94, 58, 0.9)',
-                        color: '#FFF',
-                        borderRadius: '50%',
-                        width: 38,
-                        height: 38,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: 18,
-                      }}
-                    >
-                      <ArrowDownOutlined />
-                    </div>
-                  )}
-                  {desafioAtivo === 'APROXIMAR' && (
-                    <div
-                      style={{
-                        position: 'absolute',
-                        bottom: 12,
-                        left: '50%',
-                        transform: 'translateX(-50%)',
-                        background: 'rgba(201, 155, 83, 0.95)',
-                        color: '#1F2421',
-                        borderRadius: 20,
-                        padding: '4px 12px',
-                        fontSize: 12,
-                        fontWeight: 700,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 6,
-                      }}
-                    >
-                      <ZoomInOutlined /> Aproxime o rosto
-                    </div>
-                  )}
-                </div>
-
-                {/* Alerta de qualidade ao vivo (iluminação, óculos, 2 rostos, enquadramento) */}
-                {avisoAoVivo && !erroValidacao && (
-                  <Alert
-                    type="warning"
-                    showIcon
-                    message={avisoAoVivo}
-                    style={{
-                      maxWidth: 380,
-                      margin: '10px auto 0',
-                      textAlign: 'left',
-                      borderRadius: 6,
-                    }}
-                  />
+                    <ArrowRightOutlined />
+                  </div>
                 )}
-
-                {/* Erro diagnóstico se falhar na comparação final */}
-                {erroValidacao && (
-                  <Alert
-                    type="error"
-                    showIcon
-                    message="Validação Facial Não Concluída"
-                    description={erroValidacao}
+                {desafioAtivo === 'CIMA' && (
+                  <div
                     style={{
-                      maxWidth: 420,
-                      margin: '10px auto 0',
-                      textAlign: 'left',
-                      borderRadius: 6,
+                      position: 'absolute',
+                      top: 10,
+                      left: '50%',
+                      transform: 'translateX(-50%)',
+                      background: 'rgba(27, 94, 58, 0.9)',
+                      color: '#FFF',
+                      borderRadius: '50%',
+                      width: 36,
+                      height: 36,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: 17,
                     }}
-                    action={
-                      <Button size="small" type="primary" danger onClick={tentarNovamenteNaCamera}>
-                        Tentar Novamente
-                      </Button>
-                    }
-                  />
+                  >
+                    <ArrowUpOutlined />
+                  </div>
                 )}
-
-                {/* Chips dos passos da prova de vida */}
-                <div
-                  style={{
-                    marginTop: 10,
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    justifyContent: 'center',
-                    gap: 4,
-                  }}
-                >
-                  {desafiosUi.map((passo, idx) => {
-                    const concluido = idx < indiceDesafioUi;
-                    const ativo = idx === indiceDesafioUi;
-                    return (
-                      <Tag
-                        key={`${passo}-${idx}`}
-                        color={concluido ? 'success' : ativo ? 'gold' : 'default'}
-                        style={{ margin: 0, fontSize: 11 }}
-                      >
-                        {concluido ? '✓ ' : ''}
-                        {DESAFIOS_META[passo].rotuloCurto}
-                      </Tag>
-                    );
-                  })}
-                </div>
-
-                {/* Botões de ação */}
-                <div
-                  style={{
-                    marginTop: 12,
-                    display: 'flex',
-                    gap: 8,
-                    flexWrap: 'wrap',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Button onClick={pararCamera}>Cancelar</Button>
-                  <Button
-                    icon={<InfoCircleOutlined />}
-                    onClick={() => {
-                      setModalOrientacoesOpen(true);
+                {desafioAtivo === 'BAIXO' && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      bottom: 10,
+                      left: '50%',
+                      transform: 'translateX(-50%)',
+                      background: 'rgba(27, 94, 58, 0.9)',
+                      color: '#FFF',
+                      borderRadius: '50%',
+                      width: 36,
+                      height: 36,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: 17,
                     }}
                   >
-                    Orientações
-                  </Button>
-                  <Button
-                    icon={<SafetyCertificateOutlined />}
-                    onClick={tentarNovamenteNaCamera}
+                    <ArrowDownOutlined />
+                  </div>
+                )}
+                {desafioAtivo === 'APROXIMAR' && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      bottom: 10,
+                      left: '50%',
+                      transform: 'translateX(-50%)',
+                      background: 'rgba(201, 155, 83, 0.95)',
+                      color: '#1F2421',
+                      borderRadius: 20,
+                      padding: '4px 12px',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
                   >
-                    Reiniciar Etapas
-                  </Button>
-                </div>
-              </Spin>
-            </div>
-          )}
-        </div>
-      </Card>
+                    <ZoomInOutlined /> Aproxime o rosto
+                  </div>
+                )}
+              </div>
 
-      <ModalOrientacoesFaciais
-        open={modalOrientacoesOpen}
-        modo={modoEfetivo}
-        motorPronto={motorPronto}
-        carregandoMotor={carregandoMotor}
-        erroMotor={erroMotor}
-        onCancelar={() => setModalOrientacoesOpen(false)}
-        onConfirmar={() => {
-          if (cameraAberta) {
-            setModalOrientacoesOpen(false);
-          } else {
-            void confirmarEIniciarCamera();
-          }
-        }}
-      />
+              {avisoAoVivo && !erroValidacao && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  message={avisoAoVivo}
+                  style={{
+                    marginTop: 8,
+                    textAlign: 'left',
+                    borderRadius: 6,
+                  }}
+                />
+              )}
+
+              {erroValidacao && (
+                <Alert
+                  type="error"
+                  showIcon
+                  message="Validação Facial Não Concluída"
+                  description={erroValidacao}
+                  style={{
+                    marginTop: 8,
+                    textAlign: 'left',
+                    borderRadius: 6,
+                  }}
+                  action={
+                    <Button size="small" type="primary" danger onClick={tentarNovamenteNaCamera}>
+                      Tentar Novamente
+                    </Button>
+                  }
+                />
+              )}
+
+              <div
+                style={{
+                  marginTop: 8,
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  justifyContent: 'center',
+                  gap: 4,
+                }}
+              >
+                {desafiosUi.map((passo, idx) => {
+                  const concluido = idx < indiceDesafioUi;
+                  const ativo = idx === indiceDesafioUi;
+                  return (
+                    <Tag
+                      key={`${passo}-${idx}`}
+                      color={concluido ? 'success' : ativo ? 'gold' : 'default'}
+                      style={{ margin: 0, fontSize: 11 }}
+                    >
+                      {concluido ? '✓ ' : ''}
+                      {DESAFIOS_META[passo].rotuloCurto}
+                    </Tag>
+                  );
+                })}
+              </div>
+
+              <div
+                style={{
+                  marginTop: 10,
+                  display: 'flex',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                  justifyContent: 'center',
+                }}
+              >
+                <Button size="small" onClick={pararCameraEFecharModal}>
+                  Cancelar
+                </Button>
+                <Button
+                  size="small"
+                  icon={<InfoCircleOutlined />}
+                  onClick={() => setEtapaModal('ORIENTACOES')}
+                >
+                  Orientações
+                </Button>
+                <Button
+                  size="small"
+                  icon={<SafetyCertificateOutlined />}
+                  onClick={tentarNovamenteNaCamera}
+                >
+                  Reiniciar
+                </Button>
+              </div>
+            </Spin>
+          </div>
+        )}
+      </Modal>
     </>
   );
 };

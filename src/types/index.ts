@@ -51,7 +51,20 @@ export type ModuloAuditoria =
   | 'PRAZOS'
   | 'RECADASTRO'
   | 'PRESTACAO'
-  | 'EMPRESAS';
+  | 'EMPRESAS'
+  | 'USUARIOS';
+
+export interface UsuarioCadastradoAdmin {
+  id: string;
+  email: string;
+  nome: string;
+  cpf?: string;
+  role: 'ALUNO' | 'ADMIN' | 'DEV';
+  fotoFacialBase64?: string;
+  createdAt?: string;
+  lastSignInAt?: string;
+  emailConfirmedAt?: string;
+}
 
 export interface RegistroAuditoriaSistema {
   id: string;

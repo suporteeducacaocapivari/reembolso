@@ -92,7 +92,6 @@ const PerfilModalConteudo: React.FC<{
   const [formSenha] = Form.useForm();
 
   const [fotoPreview, setFotoPreview] = useState<string | null>(user.fotoFacialBase64 || null);
-  const [capturandoBiometria, setCapturandoBiometria] = useState(false);
   const [biometriaRecente, setBiometriaRecente] = useState<ResultadoAssinaturaFacial | undefined>();
   const [erroDados, setErroDados] = useState<string | null>(null);
   const [erroSenha, setErroSenha] = useState<string | null>(null);
@@ -139,7 +138,6 @@ const PerfilModalConteudo: React.FC<{
         setErroDados(sync.error || 'Não foi possível salvar a nova foto biométrica.');
         return;
       }
-      setCapturandoBiometria(false);
       message.success('Foto oficial do perfil atualizada com sucesso via reconhecimento facial!');
     } finally {
       setSalvandoDados(false);
@@ -268,23 +266,25 @@ const PerfilModalConteudo: React.FC<{
                   </Text>
 
                   <Space wrap size={8}>
-                    <Button
-                      size="small"
-                      type={capturandoBiometria ? 'default' : 'primary'}
-                      icon={<CameraOutlined />}
-                      style={
-                        capturandoBiometria
-                          ? undefined
-                          : { background: '#1B5E3A', borderColor: '#1B5E3A', fontWeight: 600 }
-                      }
-                      onClick={() => setCapturandoBiometria((prev) => !prev)}
-                    >
-                      {capturandoBiometria
-                        ? 'Fechar Câmera'
-                        : fotoPreview
-                        ? 'Atualizar via Câmera'
-                        : 'Cadastrar via Câmera'}
-                    </Button>
+                    <AssinaturaFacialBox
+                      modo="CADASTRO"
+                      cpfAluno={user.cpf || 'PERFIL'}
+                      nomeAluno={user.nome}
+                      habilitado
+                      assinaturaAtual={biometriaRecente}
+                      onAssinado={(res) => void handleConcluirCapturaBiometrica(res)}
+                      renderTrigger={(abrirReconhecimento) => (
+                        <Button
+                          size="small"
+                          type="primary"
+                          icon={<CameraOutlined />}
+                          style={{ background: '#1B5E3A', borderColor: '#1B5E3A', fontWeight: 600 }}
+                          onClick={abrirReconhecimento}
+                        >
+                          {fotoPreview ? 'Atualizar via Câmera' : 'Cadastrar via Câmera'}
+                        </Button>
+                      )}
+                    />
 
                     {!isAluno && (
                       <>
@@ -317,21 +317,6 @@ const PerfilModalConteudo: React.FC<{
                   </Space>
                 </div>
               </div>
-
-              {capturandoBiometria && (
-                <div style={{ marginBottom: 16 }}>
-                  <AssinaturaFacialBox
-                    modo="CADASTRO"
-                    cpfAluno={user.cpf || 'PERFIL'}
-                    nomeAluno={user.nome}
-                    habilitado
-                    assinaturaAtual={biometriaRecente}
-                    tituloCustomizado="Atualizar Foto Oficial do Perfil"
-                    descricaoCustomizada="Siga as orientações (sem óculos ou máscara) e realize os movimentos na câmera para registrar sua nova foto de referência."
-                    onAssinado={(res) => void handleConcluirCapturaBiometrica(res)}
-                  />
-                </div>
-              )}
 
               <Form
                 form={formDados}

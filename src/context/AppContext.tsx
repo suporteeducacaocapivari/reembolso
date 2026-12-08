@@ -85,6 +85,8 @@ interface AppContextType {
     status: StatusProtocolo,
     motivo?: string
   ) => Promise<{ ok: boolean; error?: string }>;
+  recarregarAuditoriaSistema: () => Promise<void>;
+  sincronizarEmailAlunoLocal: (userId: string, emailAntigo: string, novoEmail: string) => void;
 
   // API Key do Gemini
   geminiApiKey: string;
@@ -726,6 +728,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [registrarEventoAuditoria]
   );
 
+  const recarregarAuditoriaSistema = useCallback(async (): Promise<void> => {
+    if (!isSupabaseConfigured) return;
+    const auditoriaDb = await carregarAuditoriaSistemaDb();
+    if (auditoriaDb) {
+      setAuditoriaSistema(auditoriaDb);
+      try {
+        localStorage.setItem(AUDITORIA_STORAGE_KEY, JSON.stringify(auditoriaDb));
+      } catch {
+        // ignora
+      }
+    }
+  }, []);
+
+  const sincronizarEmailAlunoLocal = useCallback(
+    (userId: string, emailAntigo: string, novoEmail: string) => {
+      const antigoLower = emailAntigo.trim().toLowerCase();
+      setTodosAlunos((prev) =>
+        prev.map((a) => {
+          const bate =
+            a.userId === userId ||
+            a.id === userId ||
+            (antigoLower && a.email?.trim().toLowerCase() === antigoLower);
+          return bate ? { ...a, email: novoEmail } : a;
+        })
+      );
+    },
+    []
+  );
+
   return (
     <AppContext.Provider
       value={{
@@ -751,6 +782,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         removerEmpresaTransporte,
         julgarRecadastro,
         julgarProtocolo,
+        recarregarAuditoriaSistema,
+        sincronizarEmailAlunoLocal,
         geminiApiKey,
         setGeminiApiKey,
       }}

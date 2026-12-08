@@ -16,9 +16,21 @@ CREATE TABLE IF NOT EXISTS public.perfis_usuarios (
 
 ALTER TABLE public.perfis_usuarios ENABLE ROW LEVEL SECURITY;
 
+CREATE OR REPLACE FUNCTION public.is_semec_staff()
+RETURNS BOOLEAN AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.perfis_usuarios p
+    WHERE p.id = auth.uid() AND p.role IN ('ADMIN', 'DEV')
+  );
+$$ LANGUAGE sql SECURITY DEFINER STABLE;
+
 DROP POLICY IF EXISTS "perfis_read_own" ON public.perfis_usuarios;
 CREATE POLICY "perfis_read_own" ON public.perfis_usuarios
   FOR SELECT USING (auth.uid() = id);
+
+DROP POLICY IF EXISTS "perfis_read_staff" ON public.perfis_usuarios;
+CREATE POLICY "perfis_read_staff" ON public.perfis_usuarios
+  FOR SELECT USING (public.is_semec_staff());
 
 DROP POLICY IF EXISTS "perfis_insert_own" ON public.perfis_usuarios;
 CREATE POLICY "perfis_insert_own" ON public.perfis_usuarios

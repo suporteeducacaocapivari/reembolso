@@ -411,7 +411,7 @@ CREATE TABLE IF NOT EXISTS public.auditoria_sistema (
   usuario_nome TEXT NOT NULL,
   usuario_email TEXT NOT NULL,
   usuario_perfil TEXT NOT NULL,
-  modulo TEXT NOT NULL CHECK (modulo IN ('PRAZOS', 'RECADASTRO', 'PRESTACAO', 'EMPRESAS')),
+  modulo TEXT NOT NULL CHECK (modulo IN ('PRAZOS', 'RECADASTRO', 'PRESTACAO', 'EMPRESAS', 'USUARIOS')),
   acao TEXT NOT NULL,
   alvo TEXT NOT NULL,
   detalhes TEXT

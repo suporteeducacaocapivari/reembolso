@@ -9,6 +9,7 @@ import type {
   EmpresaTransporte,
   ConfiguracaoPrazos,
   RegistroAuditoriaSistema,
+  UsuarioCadastradoAdmin,
 } from '../types';
 
 export interface DbActionResult {
@@ -566,4 +567,124 @@ export async function registrarAuditoriaSistemaDb(
     return { ok: false, error: error.message };
   }
   return { ok: true, id: data?.id };
+}
+
+export interface ListagemUsuariosAdminResult {
+  usuarios: UsuarioCadastradoAdmin[];
+  rpcDisponivel: boolean;
+  error?: string;
+}
+
+function mapUsuarioAdmin(row: any): UsuarioCadastradoAdmin {
+  return {
+    id: row.id,
+    email: row.email || '',
+    nome: row.nome || row.email || 'Usuário',
+    cpf: row.cpf || undefined,
+    role: (row.role || 'ALUNO') as 'ALUNO' | 'ADMIN' | 'DEV',
+    fotoFacialBase64: row.foto_facial_base64 || undefined,
+    createdAt: row.created_at || undefined,
+    lastSignInAt: row.last_sign_in_at || undefined,
+    emailConfirmedAt: row.email_confirmed_at || undefined,
+  };
+}
+
+export async function carregarUsuariosCadastradosDb(): Promise<ListagemUsuariosAdminResult> {
+  if (!supabase) {
+    return {
+      usuarios: [],
+      rpcDisponivel: false,
+      error: 'Supabase não configurado neste ambiente.',
+    };
+  }
+
+  const { data, error } = await supabase.rpc('admin_listar_usuarios');
+  if (!error && Array.isArray(data)) {
+    return {
+      usuarios: data.map(mapUsuarioAdmin),
+      rpcDisponivel: true,
+    };
+  }
+
+  const msg = error?.message || '';
+  const funcaoAusente =
+    error?.code === 'PGRST202' ||
+    error?.code === '42883' ||
+    msg.toLowerCase().includes('admin_listar_usuarios') ||
+    msg.toLowerCase().includes('does not exist');
+
+  if (funcaoAusente) {
+    const { data: perfis, error: perfisErr } = await supabase
+      .from('perfis_usuarios')
+      .select('id, email, nome, cpf, role, foto_facial_base64, created_at')
+      .order('created_at', { ascending: false });
+
+    if (perfisErr) {
+      return { usuarios: [], rpcDisponivel: false, error: perfisErr.message };
+    }
+    return {
+      usuarios: (perfis || []).map(mapUsuarioAdmin),
+      rpcDisponivel: false,
+      error:
+        'Execute o arquivo supabase/migrations_admin_usuarios.sql no SQL Editor do Supabase para listar todos os usuários e habilitar a troca de e-mail e senha.',
+    };
+  }
+
+  return {
+    usuarios: [],
+    rpcDisponivel: false,
+    error: msg || 'Não foi possível carregar os usuários cadastrados.',
+  };
+}
+
+export async function atualizarCredenciaisUsuarioAdminDb(params: {
+  targetUserId: string;
+  novoEmail?: string;
+  novaSenha?: string;
+  motivo: string;
+}): Promise<{
+  ok: boolean;
+  auditoriaId?: string;
+  emailAlterado?: boolean;
+  senhaAlterada?: boolean;
+  emailAtual?: string;
+  error?: string;
+}> {
+  if (!supabase) {
+    return {
+      ok: false,
+      error: 'Operação indisponível sem conexão ativa com o Supabase.',
+    };
+  }
+
+  const { data, error } = await supabase.rpc('admin_atualizar_credenciais_usuario', {
+    p_target_user_id: params.targetUserId,
+    p_novo_email: params.novoEmail?.trim() || null,
+    p_nova_senha: params.novaSenha || null,
+    p_motivo: params.motivo.trim(),
+  });
+
+  if (error) {
+    const msg = error.message || '';
+    if (
+      error.code === 'PGRST202' ||
+      error.code === '42883' ||
+      msg.toLowerCase().includes('admin_atualizar_credenciais_usuario')
+    ) {
+      return {
+        ok: false,
+        error:
+          'Função RPC não encontrada no banco. Execute o script supabase/migrations_admin_usuarios.sql no SQL Editor do Supabase.',
+      };
+    }
+    return { ok: false, error: msg || 'Erro ao atualizar credenciais do usuário.' };
+  }
+
+  return {
+    ok: true,
+    auditoriaId: data?.auditoria_id,
+    emailAlterado: Boolean(data?.email_alterado),
+    senhaAlterada: Boolean(data?.senha_alterada),
+    emailAtual: data?.email_atual,
+  };
 }

@@ -48,9 +48,11 @@ import {
   SaveOutlined,
   WhatsAppOutlined,
   HistoryOutlined,
+  TeamOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useApp } from '../context/AppContext';
+import { GestaoUsuariosSecretaria } from './GestaoUsuariosSecretaria';
 import { gerarPdfRequerimento, gerarPdfAnexoIV } from '../services/pdfService';
 import { gerarUrlConsultaSefaz } from '../services/qrFiscalParser';
 import {
@@ -81,6 +83,7 @@ type MenuSecretaria =
   | 'financeiro'
   | 'empresas'
   | 'prazos'
+  | 'usuarios'
   | 'auditoria';
 
 const HASH_PARA_MENU: Record<string, MenuSecretaria> = {
@@ -90,6 +93,7 @@ const HASH_PARA_MENU: Record<string, MenuSecretaria> = {
   '#/secretaria/remessa': 'financeiro',
   '#/secretaria/empresas': 'empresas',
   '#/secretaria/prazos': 'prazos',
+  '#/secretaria/usuarios': 'usuarios',
   '#/secretaria/auditoria': 'auditoria',
 };
 
@@ -100,6 +104,7 @@ const MENU_PARA_HASH: Record<MenuSecretaria, string> = {
   financeiro: '#/secretaria/remessa',
   empresas: '#/secretaria/empresas',
   prazos: '#/secretaria/prazos',
+  usuarios: '#/secretaria/usuarios',
   auditoria: '#/secretaria/auditoria',
 };
 
@@ -690,6 +695,11 @@ export const PainelSecretaria: React.FC = () => {
               key: 'prazos',
               icon: <CalendarOutlined style={{ fontSize: 16 }} />,
               label: 'Calendário & Prazos',
+            },
+            {
+              key: 'usuarios',
+              icon: <TeamOutlined style={{ fontSize: 16 }} />,
+              label: 'Usuários Cadastrados',
             },
             {
               key: 'auditoria',
@@ -1505,6 +1515,16 @@ export const PainelSecretaria: React.FC = () => {
           );
         })()}
 
+        {/* ================= USUÁRIOS CADASTRADOS (SEMEC / DEV) ================= */}
+        {menuSelecionado === 'usuarios' && (
+          <GestaoUsuariosSecretaria
+            onVerAuditoriaUsuarios={() => {
+              setFiltroModuloAuditoria('USUARIOS');
+              navegarParaMenu('auditoria');
+            }}
+          />
+        )}
+
         {/* ================= AUDITORIA ADMINISTRATIVA ================= */}
         {menuSelecionado === 'auditoria' && (
           <div>
@@ -1545,6 +1565,7 @@ export const PainelSecretaria: React.FC = () => {
                     { value: 'RECADASTRO', label: 'Recadastros' },
                     { value: 'PRESTACAO', label: 'Prestações Mensais' },
                     { value: 'EMPRESAS', label: 'Empresas (ARTESP)' },
+                    { value: 'USUARIOS', label: 'Usuários & Credenciais' },
                   ]}
                 />
                 <Tag color="default" style={{ padding: '4px 10px', fontSize: 12 }}>
@@ -1602,6 +1623,7 @@ export const PainelSecretaria: React.FC = () => {
                         RECADASTRO: { cor: 'green', texto: 'Recadastros' },
                         PRESTACAO: { cor: 'blue', texto: 'Prestações' },
                         EMPRESAS: { cor: 'purple', texto: 'Empresas' },
+                        USUARIOS: { cor: 'geekblue', texto: 'Usuários' },
                       };
                       const info = mapa[m] || { cor: 'default', texto: m };
                       return <Tag color={info.cor}>{info.texto}</Tag>;

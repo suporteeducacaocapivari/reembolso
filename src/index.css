@@ -136,3 +136,13 @@ h1, h2, h3, h4, .ant-typography h1, .ant-typography h2, .ant-typography h3, .ant
 .semec-footer a:hover {
   text-decoration: underline;
 }
+
+/* Modal responsivo de Reconhecimento Facial em dispositivos móveis */
+@media (max-width: 576px) {
+  .semec-facial-modal .ant-modal-content {
+    padding: 14px 12px !important;
+  }
+  .semec-facial-modal .ant-modal-header {
+    margin-bottom: 8px !important;
+  }
+}

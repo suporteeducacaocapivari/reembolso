@@ -13,14 +13,18 @@ import {
 
 const { Text } = Typography;
 
-export interface ModalOrientacoesFaciaisProps {
-  open: boolean;
+export interface ConteudoOrientacoesFaciaisProps {
   modo: 'CADASTRO' | 'ASSINATURA';
   motorPronto: boolean;
   carregandoMotor: boolean;
   erroMotor?: string | null;
+  textoConfirmar?: string;
   onCancelar: () => void;
   onConfirmar: () => void;
+}
+
+export interface ModalOrientacoesFaciaisProps extends ConteudoOrientacoesFaciaisProps {
+  open: boolean;
 }
 
 interface ItemOrientacao {
@@ -62,39 +66,24 @@ const ORIENTACOES_FACIAIS: ItemOrientacao[] = [
   },
 ];
 
-export const ModalOrientacoesFaciais: React.FC<ModalOrientacoesFaciaisProps> = ({
-  open,
+export const ConteudoOrientacoesFaciais: React.FC<ConteudoOrientacoesFaciaisProps> = ({
   modo,
   motorPronto,
   carregandoMotor,
   erroMotor,
+  textoConfirmar = 'Entendi, Iniciar Câmera',
   onCancelar,
   onConfirmar,
 }) => {
   const isCadastro = modo === 'CADASTRO';
 
   return (
-    <Modal
-      open={open}
-      onCancel={onCancelar}
-      footer={null}
-      width={540}
-      centered
-      destroyOnHidden
-      title={
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <SafetyCertificateOutlined style={{ color: '#1B5E3A', fontSize: 20 }} />
-          <span style={{ fontFamily: "'Merriweather', serif", fontWeight: 700, color: '#1F2421' }}>
-            Orientações para Reconhecimento Facial
-          </span>
-        </div>
-      }
-    >
+    <div>
       <Alert
         type={isCadastro ? 'info' : 'success'}
         showIcon
         style={{
-          marginBottom: 14,
+          marginBottom: 12,
           borderRadius: 6,
           background: isCadastro ? '#F9F7F2' : '#F3F8F5',
           borderColor: isCadastro ? '#C99B53' : '#C8E6C9',
@@ -117,19 +106,19 @@ export const ModalOrientacoesFaciais: React.FC<ModalOrientacoesFaciaisProps> = (
           showIcon
           message="Não foi possível preparar o motor biométrico"
           description={erroMotor}
-          style={{ marginBottom: 14, borderRadius: 6 }}
+          style={{ marginBottom: 12, borderRadius: 6 }}
         />
       )}
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
         {ORIENTACOES_FACIAIS.map((item) => (
           <div
             key={item.titulo}
             style={{
               display: 'flex',
               alignItems: 'flex-start',
-              gap: 12,
-              padding: '10px 12px',
+              gap: 10,
+              padding: '8px 10px',
               background: '#F9F7F2',
               border: '1px solid #E6E0D4',
               borderRadius: 6,
@@ -137,15 +126,15 @@ export const ModalOrientacoesFaciais: React.FC<ModalOrientacoesFaciaisProps> = (
           >
             <div
               style={{
-                width: 32,
-                height: 32,
+                width: 30,
+                height: 30,
                 borderRadius: '50%',
                 background: '#E8F5E9',
                 color: '#1B5E3A',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontSize: 16,
+                fontSize: 15,
                 flexShrink: 0,
                 marginTop: 1,
               }}
@@ -153,10 +142,10 @@ export const ModalOrientacoesFaciais: React.FC<ModalOrientacoesFaciaisProps> = (
               {item.icone}
             </div>
             <div style={{ flex: 1 }}>
-              <Text strong style={{ display: 'block', fontSize: 13.5, color: '#1F2421' }}>
+              <Text strong style={{ display: 'block', fontSize: 13, color: '#1F2421' }}>
                 {item.titulo}
               </Text>
-              <Text type="secondary" style={{ fontSize: 12, lineHeight: 1.45 }}>
+              <Text type="secondary" style={{ fontSize: 12, lineHeight: 1.4 }}>
                 {item.descricao}
               </Text>
             </div>
@@ -171,7 +160,7 @@ export const ModalOrientacoesFaciais: React.FC<ModalOrientacoesFaciaisProps> = (
           justifyContent: 'space-between',
           flexWrap: 'wrap',
           gap: 10,
-          paddingTop: 12,
+          paddingTop: 10,
           borderTop: '1px solid #E6E0D4',
         }}
       >
@@ -192,7 +181,7 @@ export const ModalOrientacoesFaciais: React.FC<ModalOrientacoesFaciaisProps> = (
           )}
         </div>
 
-        <Space>
+        <Space wrap>
           <Button onClick={onCancelar}>Cancelar</Button>
           <Button
             type="primary"
@@ -202,10 +191,38 @@ export const ModalOrientacoesFaciais: React.FC<ModalOrientacoesFaciaisProps> = (
             style={{ background: '#1B5E3A', borderColor: '#1B5E3A', fontWeight: 600 }}
             onClick={onConfirmar}
           >
-            Entendi, Iniciar Câmera
+            {textoConfirmar}
           </Button>
         </Space>
       </div>
+    </div>
+  );
+};
+
+export const ModalOrientacoesFaciais: React.FC<ModalOrientacoesFaciaisProps> = ({
+  open,
+  onCancelar,
+  ...props
+}) => {
+  return (
+    <Modal
+      open={open}
+      onCancel={onCancelar}
+      footer={null}
+      width={520}
+      style={{ maxWidth: 'calc(100vw - 16px)' }}
+      centered
+      destroyOnHidden
+      title={
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <SafetyCertificateOutlined style={{ color: '#1B5E3A', fontSize: 20 }} />
+          <span style={{ fontFamily: "'Merriweather', serif", fontWeight: 700, color: '#1F2421' }}>
+            Orientações para Reconhecimento Facial
+          </span>
+        </div>
+      }
+    >
+      <ConteudoOrientacoesFaciais {...props} onCancelar={onCancelar} />
     </Modal>
   );
 };
