@@ -58,7 +58,7 @@ const { Title, Text, Paragraph } = Typography;
 const { Option } = Select;
 
 export const RecadastroFase1: React.FC = () => {
-  const { user } = useAuth();
+  const { user, atualizarPerfilUsuario } = useAuth();
   const { alunoAtual, atualizarCadastroAluno, configPrazos } = useApp();
   const janelaRecadastro = avaliarJanelaRecadastro(configPrazos);
   const dataAtualizacaoAluno = alunoAtual.dataAtualizacao
@@ -945,14 +945,38 @@ export const RecadastroFase1: React.FC = () => {
               )}
             </div>
 
+            {user?.role === 'ALUNO' && !user?.fotoFacialBase64 && (
+              <Alert
+                type="info"
+                showIcon
+                message="Primeiro reconhecimento facial definirá sua foto oficial de perfil"
+                description="Sua conta ainda não possui foto biométrica cadastrada no perfil. Ao realizar este reconhecimento facial com prova de vida, sua foto será salva automaticamente em 'Meu Perfil' para validar todas as próximas assinaturas."
+                style={{ marginBottom: 14, borderRadius: 6, border: '1px solid #C99B53', background: '#FFFDF7' }}
+              />
+            )}
+
             <AssinaturaFacialBox
+              modo={user?.fotoFacialBase64 ? 'ASSINATURA' : 'CADASTRO'}
               cpfAluno={cpfWatch}
               nomeAluno={nomeWatch}
               habilitado={leuLeiEDecreto}
               fotoReferenciaBase64={user?.fotoFacialBase64}
-              exigirComparacaoCadastro={user?.role === 'ALUNO'}
+              exigirComparacaoCadastro={false}
               assinaturaAtual={assinaturaFacial}
-              onAssinado={(res) => setAssinaturaFacial(res)}
+              onAssinado={(res) => {
+                setAssinaturaFacial(res);
+                if (res && user && !user.fotoFacialBase64) {
+                  void atualizarPerfilUsuario({
+                    nome: user.nome,
+                    fotoBase64: res.fotoBase64,
+                    hashFacial: res.hashAssinatura,
+                  }).then((sync) => {
+                    if (sync.ok) {
+                      message.info('Foto do primeiro reconhecimento facial salva no seu perfil oficial!');
+                    }
+                  });
+                }
+              }}
             />
           </div>
 

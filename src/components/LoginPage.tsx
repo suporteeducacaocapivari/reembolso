@@ -874,19 +874,22 @@ export const LoginPage: React.FC<{ onOpenCookies?: () => void }> = ({ onOpenCook
                       </Form.Item>
 
                       <div style={{ marginBottom: 16 }}>
-                        <Text strong style={{ display: 'block', marginBottom: 8, color: '#1F2421' }}>
-                          Cadastro de Biometria Facial (Obrigatório):
+                        <Text strong style={{ display: 'block', marginBottom: 4, color: '#1F2421' }}>
+                          1º Reconhecimento Facial — Foto Oficial do Perfil (Obrigatório):
                         </Text>
-                        {!podeCapturarBiometriaCadastro && !biometriaCadastro && (
-                          <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 8 }}>
-                            Preencha primeiro seu Nome Completo e um CPF válido para habilitar a câmera.
-                          </Text>
-                        )}
+                        <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 8 }}>
+                          {!podeCapturarBiometriaCadastro && !biometriaCadastro
+                            ? 'Preencha primeiro seu Nome Completo e um CPF válido para habilitar a câmera.'
+                            : 'Esta primeira captura com prova de vida definirá sua foto oficial de perfil para validar suas assinaturas futuras.'}
+                        </Text>
                         <AssinaturaFacialBox
+                          modo="CADASTRO"
                           cpfAluno={cpfCadastroWatch || 'NOVO-CADASTRO'}
                           nomeAluno={nomeCadastroWatch || 'Estudante'}
                           habilitado={podeCapturarBiometriaCadastro}
                           assinaturaAtual={biometriaCadastro}
+                          tituloCustomizado="Cadastrar Foto Facial de Perfil"
+                          descricaoCustomizada="Clique abaixo para ler as orientações (sem óculos ou máscara), realizar os movimentos na câmera e salvar sua foto oficial."
                           onAssinado={(res) => {
                             setErro(null);
                             setBiometriaCadastro(res);

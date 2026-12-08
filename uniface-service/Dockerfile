@@ -7,7 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir fastapi uvicorn opencv-python-headless numpy uniface
+RUN pip install --no-cache-dir fastapi uvicorn opencv-python-headless numpy "uniface[cpu]" onnxruntime
 
 COPY app.py .
 

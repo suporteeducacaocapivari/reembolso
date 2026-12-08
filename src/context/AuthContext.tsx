@@ -45,6 +45,7 @@ interface AuthContextType {
   atualizarPerfilUsuario: (dados: {
     nome: string;
     fotoBase64?: string | null;
+    hashFacial?: string;
   }) => Promise<{ ok: boolean; error?: string }>;
   logout: () => Promise<void>;
 }
@@ -54,6 +55,50 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 const STORAGE_KEY = 'SEMEC_AUTH_SESSION';
 const RECOVERY_PENDING_KEY = 'SEMEC_RECOVERY_PENDING';
 const RECOVERY_PROTOCOL_KEY = 'SEMEC_LAST_RECOVERY_PROTOCOL';
+const PENDING_BIOMETRIA_KEY = 'SEMEC_PENDING_BIOMETRIA';
+
+interface BiometriaPendenteCadastro {
+  userId?: string;
+  email: string;
+  nome?: string;
+  cpf?: string;
+  fotoBase64: string;
+  hashAssinatura: string;
+}
+
+function salvarBiometriaPendenteLocal(dados: BiometriaPendenteCadastro): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(PENDING_BIOMETRIA_KEY, JSON.stringify(dados));
+  } catch {
+    // Ignora caso o armazenamento local esteja cheio ou bloqueado
+  }
+}
+
+function lerBiometriaPendenteLocal(uid: string, email: string): BiometriaPendenteCadastro | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(PENDING_BIOMETRIA_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as BiometriaPendenteCadastro;
+    const emailLimpo = email.trim().toLowerCase();
+    const confere =
+      (parsed.userId && parsed.userId === uid) ||
+      (parsed.email && parsed.email.trim().toLowerCase() === emailLimpo);
+    return confere && parsed.fotoBase64 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function limparBiometriaPendenteLocal(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(PENDING_BIOMETRIA_KEY);
+  } catch {
+    // noop
+  }
+}
 
 function gerarCodigoProtocolo(prefixo: 'REC' | 'ALT'): string {
   const agora = new Date();
@@ -171,6 +216,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     emailFallback: string,
     meta?: Record<string, unknown>
   ): Promise<AuthUser> => {
+    const pendente = lerBiometriaPendenteLocal(uid, emailFallback);
+    const roleMeta = (meta?.role as UserRole) || 'ALUNO';
+    const nomeMeta = (meta?.nome as string) || pendente?.nome || emailFallback.split('@')[0];
+    const cpfMeta = (meta?.cpf as string | undefined) || pendente?.cpf;
+
     if (supabase) {
       const { data } = await supabase
         .from('perfis_usuarios')
@@ -179,25 +229,72 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         .maybeSingle();
 
       if (data) {
+        let fotoFinal = data.foto_facial_base64 || undefined;
+        let hashFinal = data.hash_facial || undefined;
+
+        // Se a conta foi criada com confirmação de e-mail, sincroniza a foto facial capturada no cadastro
+        if (!fotoFinal && pendente) {
+          const { error: syncErr } = await supabase
+            .from('perfis_usuarios')
+            .update({
+              foto_facial_base64: pendente.fotoBase64,
+              hash_facial: pendente.hashAssinatura,
+            })
+            .eq('id', uid);
+          if (!syncErr) {
+            fotoFinal = pendente.fotoBase64;
+            hashFinal = pendente.hashAssinatura;
+            limparBiometriaPendenteLocal();
+          }
+        } else if (fotoFinal && pendente) {
+          limparBiometriaPendenteLocal();
+        }
+
         return {
           id: data.id,
           email: data.email,
           nome: data.nome,
           cpf: data.cpf || undefined,
           role: (data.role as UserRole) || 'ALUNO',
-          fotoFacialBase64: data.foto_facial_base64 || undefined,
-          hashFacial: data.hash_facial || undefined,
+          fotoFacialBase64: fotoFinal,
+          hashFacial: hashFinal,
         };
+      }
+
+      // Primeiro login após confirmação de e-mail quando o registro ainda não existe em perfis_usuarios
+      if (pendente) {
+        const { error: upsertErr } = await supabase.from('perfis_usuarios').upsert({
+          id: uid,
+          email: emailFallback.trim().toLowerCase(),
+          nome: nomeMeta,
+          cpf: cpfMeta ?? null,
+          role: roleMeta,
+          foto_facial_base64: pendente.fotoBase64,
+          hash_facial: pendente.hashAssinatura,
+        });
+        if (!upsertErr) {
+          limparBiometriaPendenteLocal();
+          return {
+            id: uid,
+            email: emailFallback,
+            nome: nomeMeta,
+            cpf: cpfMeta,
+            role: roleMeta,
+            fotoFacialBase64: pendente.fotoBase64,
+            hashFacial: pendente.hashAssinatura,
+          };
+        }
       }
     }
 
-    const roleMeta = (meta?.role as UserRole) || 'ALUNO';
     return {
       id: uid,
       email: emailFallback,
-      nome: (meta?.nome as string) || emailFallback.split('@')[0],
-      cpf: meta?.cpf as string | undefined,
+      nome: nomeMeta,
+      cpf: cpfMeta,
       role: roleMeta,
+      fotoFacialBase64: pendente?.fotoBase64,
+      hashFacial: pendente?.hashAssinatura,
     };
   };
 
@@ -375,9 +472,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             hashFacial: biometria?.hashAssinatura,
           };
           setUser(novoUser);
+          limparBiometriaPendenteLocal();
           return { ok: true, requiresEmailConfirmation: false };
         }
 
+        if (biometria) {
+          salvarBiometriaPendenteLocal({
+            userId: data.user.id,
+            email: emailLimpo,
+            nome,
+            cpf,
+            fotoBase64: biometria.fotoBase64,
+            hashAssinatura: biometria.hashAssinatura,
+          });
+        }
         return { ok: true, requiresEmailConfirmation: true };
       }
     }
@@ -554,6 +662,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const atualizarPerfilUsuario = async (dados: {
     nome: string;
     fotoBase64?: string | null;
+    hashFacial?: string;
   }): Promise<{ ok: boolean; error?: string }> => {
     if (!user) {
       return { ok: false, error: 'Sessão não autenticada.' };
@@ -565,6 +674,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const novaFoto =
       dados.fotoBase64 === undefined ? user.fotoFacialBase64 : dados.fotoBase64 || undefined;
+    const novoHash = dados.hashFacial ?? user.hashFacial;
 
     if (isSupabaseConfigured && supabase) {
       const payload: Record<string, unknown> = {
@@ -576,6 +686,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
       if (dados.fotoBase64 !== undefined) {
         payload.foto_facial_base64 = dados.fotoBase64;
+      }
+      if (dados.hashFacial !== undefined) {
+        payload.hash_facial = dados.hashFacial;
       }
 
       const { error: dbErr } = await supabase.from('perfis_usuarios').upsert(payload);
@@ -592,6 +705,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ...user,
       nome: nomeLimpo,
       fotoFacialBase64: novaFoto,
+      hashFacial: novoHash,
     };
     setUser(atualizado);
     if (!isSupabaseConfigured) {

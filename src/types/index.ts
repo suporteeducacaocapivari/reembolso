@@ -111,6 +111,9 @@ export interface AlunoCadastro {
     scoreConfianca: number;
     motor: 'UNIFACE_API' | 'BIOMETRIA_NAVEGADOR';
     leuLeiEDecreto: boolean;
+    provaVidaValidada?: boolean;
+    desafiosConcluidos?: string[];
+    scoreProvaVida?: number;
   };
 }
 

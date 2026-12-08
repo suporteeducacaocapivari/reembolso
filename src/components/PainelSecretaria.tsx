@@ -1915,8 +1915,17 @@ export const PainelSecretaria: React.FC = () => {
                       <Text code>{alunoEmAnalise.assinaturaFacial.hashAssinatura}</Text>
                     </div>
                     <div>
-                      <strong>Motor:</strong> {alunoEmAnalise.assinaturaFacial.motor} •{' '}
-                      <strong>Confiança:</strong> {(alunoEmAnalise.assinaturaFacial.scoreConfianca * 100).toFixed(0)}%
+                      <strong>Motor:</strong>{' '}
+                      {alunoEmAnalise.assinaturaFacial.motor === 'UNIFACE_API'
+                        ? 'UniFace ArcFace'
+                        : 'Biometria Neural'}{' '}
+                      • <strong>Confiança:</strong>{' '}
+                      {(alunoEmAnalise.assinaturaFacial.scoreConfianca * 100).toFixed(0)}%
+                      {alunoEmAnalise.assinaturaFacial.provaVidaValidada && (
+                        <Tag color="cyan" style={{ marginLeft: 8 }}>
+                          Prova de Vida Validada
+                        </Tag>
+                      )}
                     </div>
                     <div style={{ color: '#59615C' }}>
                       Assinado em {dayjs(alunoEmAnalise.assinaturaFacial.dataHora).format('DD/MM/YYYY [às] HH:mm:ss')}
