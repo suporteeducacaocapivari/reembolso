@@ -292,7 +292,7 @@ export async function consultarValorSefazPorQr(
       body: { url: urlQr },
     });
     const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('SEFAZ_TIMEOUT')), 4500)
+      setTimeout(() => reject(new Error('SEFAZ_TIMEOUT')), 8000)
     );
 
     const { data, error } = (await Promise.race([invokePromise, timeoutPromise])) as {
