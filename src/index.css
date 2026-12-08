@@ -313,6 +313,49 @@ h1, h2, h3, h4, .ant-typography h1, .ant-typography h2, .ant-typography h3, .ant
   background: #FAFCFA;
 }
 
+/* Ant Design v6 Alert (.ant-alert-section / .ant-alert-actions): evita esmagar o texto ao lado do botão */
+.ant-alert {
+  flex-wrap: wrap !important;
+  align-items: flex-start !important;
+  row-gap: 10px !important;
+}
+
+.ant-alert-section,
+.ant-alert-content {
+  flex: 1 1 220px !important;
+  min-width: 0 !important;
+  word-break: normal !important;
+  overflow-wrap: break-word !important;
+}
+
+.ant-alert-title,
+.ant-alert-description {
+  word-break: normal !important;
+  overflow-wrap: break-word !important;
+}
+
+@media (max-width: 768px) {
+  .ant-alert-section,
+  .ant-alert-content {
+    flex: 1 1 calc(100% - 44px) !important;
+  }
+
+  .ant-alert-actions,
+  .ant-alert-action {
+    flex: 1 0 100% !important;
+    width: 100% !important;
+    margin-inline-start: 0 !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+
+  .ant-alert-actions > .ant-btn,
+  .ant-alert-action > .ant-btn {
+    width: 100% !important;
+  }
+}
+
 @media (max-width: 576px) {
   .semec-page-container {
     padding: 12px 10px 44px;
@@ -389,29 +432,5 @@ h1, h2, h3, h4, .ant-typography h1, .ant-typography h2, .ant-typography h3, .ant
   .ant-tabs-tab {
     padding: 8px 10px !important;
     font-size: 13px !important;
-  }
-
-  .ant-alert {
-    flex-wrap: wrap !important;
-    align-items: flex-start !important;
-    gap: 10px !important;
-  }
-
-  .ant-alert-content {
-    flex: 1 1 200px !important;
-    min-width: 0 !important;
-    word-break: normal !important;
-  }
-
-  .ant-alert-action {
-    margin-inline-start: 0 !important;
-    width: 100% !important;
-    display: flex !important;
-    flex-wrap: wrap !important;
-    gap: 8px !important;
-  }
-
-  .ant-alert-action > .ant-btn {
-    width: 100% !important;
   }
 }
