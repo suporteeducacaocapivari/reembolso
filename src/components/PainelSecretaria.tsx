@@ -26,6 +26,7 @@ import {
   Switch,
   InputNumber,
   Tooltip,
+  Descriptions,
 } from 'antd';
 import {
   DashboardOutlined,
@@ -1923,7 +1924,8 @@ export const PainelSecretaria: React.FC = () => {
           </div>
         }
         placement="right"
-        width={600}
+        width={680}
+        style={{ maxWidth: '100vw' }}
         onClose={() => setDrawerRecadastroOpen(false)}
         open={drawerRecadastroOpen}
         footer={
@@ -1990,84 +1992,230 @@ export const PainelSecretaria: React.FC = () => {
               />
             )}
 
-            <div style={{ marginBottom: 16 }}>
-              <Text strong style={{ color: '#1F2421' }}>Instituição de Ensino & Curso:</Text>
-              <div>{alunoEmAnalise.instituicao} — {alunoEmAnalise.curso} ({alunoEmAnalise.cidadeInstituicao})</div>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 8,
+                padding: '10px 12px',
+                background: '#F9F7F2',
+                border: '1px solid #E6E0D4',
+                borderRadius: 6,
+                marginBottom: 14,
+              }}
+            >
+              <Space size={[6, 6]} wrap>
+                <Tag color={alunoEmAnalise.tipoSolicitacao === 'CADASTRO' ? 'geekblue' : 'default'}>
+                  {alunoEmAnalise.tipoSolicitacao === 'CADASTRO' ? 'Cadastro (1ª vez)' : 'Recadastro Semestral'}
+                </Tag>
+                <Tag color={alunoEmAnalise.faixaReembolso === '100%' ? 'gold' : 'green'}>
+                  Faixa {alunoEmAnalise.faixaReembolso}
+                </Tag>
+                <Tag
+                  color={
+                    alunoEmAnalise.status === 'APROVADO'
+                      ? 'success'
+                      : alunoEmAnalise.status === 'PENDENTE_CORRECAO'
+                      ? 'warning'
+                      : alunoEmAnalise.status === 'EM_ANALISE'
+                      ? 'processing'
+                      : 'error'
+                  }
+                >
+                  {alunoEmAnalise.status === 'APROVADO'
+                    ? 'Deferido'
+                    : alunoEmAnalise.status === 'PENDENTE_CORRECAO'
+                    ? 'Com Pendência'
+                    : alunoEmAnalise.status === 'EM_ANALISE'
+                    ? 'Em Análise'
+                    : 'Indeferido'}
+                </Tag>
                 <Text type="secondary" style={{ fontSize: 12 }}>
-                  CPF: {alunoEmAnalise.cpf} • RG: {alunoEmAnalise.rg} • Contato: {alunoEmAnalise.telefone}
+                  Enviado em:{' '}
+                  <strong>
+                    {dayjs(
+                      alunoEmAnalise.dataEnvio ||
+                        alunoEmAnalise.assinaturaFacial?.dataHora ||
+                        alunoEmAnalise.dataAtualizacao
+                    ).format('DD/MM/YYYY HH:mm')}
+                  </strong>
                 </Text>
-                {(() => {
-                  const obsTexto = justificativaRecadastro.trim() || alunoEmAnalise.motivoPendencia;
-                  const msg = `Olá ${alunoEmAnalise.nome}, aqui é da SEMEC Capivari (Transporte Universitário).${
-                    obsTexto
-                      ? ` Sobre o seu cadastro: ${obsTexto}`
-                      : ' Entramos em contato referente ao seu cadastro no Transporte Universitário.'
-                  }`;
-                  const wppUrl = gerarLinkWhatsApp(alunoEmAnalise.telefone, msg);
-                  return wppUrl ? (
-                    <Button
-                      size="small"
-                      icon={<WhatsAppOutlined />}
-                      href={wppUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{
-                        background: '#25D366',
-                        borderColor: '#25D366',
-                        color: '#FFFFFF',
-                        fontWeight: 600,
-                      }}
-                    >
-                      Chamar no WhatsApp
-                    </Button>
-                  ) : null;
-                })()}
-              </div>
-              <div style={{ fontSize: 12, color: '#59615C', marginTop: 2 }}>
-                Endereço: {alunoEmAnalise.endereco}, {alunoEmAnalise.numero} — {alunoEmAnalise.bairro}
-              </div>
+                {alunoEmAnalise.status === 'APROVADO' && alunoEmAnalise.deferidoPorNome && (
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    • Deferido por <strong>{alunoEmAnalise.deferidoPorNome}</strong>
+                    {alunoEmAnalise.deferidoEm
+                      ? ` (${dayjs(alunoEmAnalise.deferidoEm).format('DD/MM/YYYY HH:mm')})`
+                      : ''}
+                  </Text>
+                )}
+              </Space>
+              {(() => {
+                const obsTexto = justificativaRecadastro.trim() || alunoEmAnalise.motivoPendencia;
+                const msg = `Olá ${alunoEmAnalise.nome}, aqui é da SEMEC Capivari (Transporte Universitário).${
+                  obsTexto
+                    ? ` Sobre o seu cadastro: ${obsTexto}`
+                    : ' Entramos em contato referente ao seu cadastro no Transporte Universitário.'
+                }`;
+                const wppUrl = gerarLinkWhatsApp(alunoEmAnalise.telefone, msg);
+                return wppUrl ? (
+                  <Button
+                    size="small"
+                    icon={<WhatsAppOutlined />}
+                    href={wppUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      background: '#25D366',
+                      borderColor: '#25D366',
+                      color: '#FFFFFF',
+                      fontWeight: 600,
+                    }}
+                  >
+                    Chamar no WhatsApp
+                  </Button>
+                ) : null;
+              })()}
             </div>
 
-            <Divider plain>Domicílio Bancário Declarado</Divider>
-            <div style={{ background: '#F9F7F2', padding: 12, borderRadius: 6, border: '1px solid #E6E0D4', marginBottom: 16 }}>
-              <div><strong>Banco:</strong> {alunoEmAnalise.banco}</div>
-              <div><strong>Agência:</strong> {alunoEmAnalise.agencia} | <strong>Conta:</strong> {alunoEmAnalise.conta}</div>
-              <div style={{ marginTop: 4 }}>
-                <strong>Chave PIX ({alunoEmAnalise.tipoChavePix}):</strong>{' '}
-                <Text code copyable>{alunoEmAnalise.chavePix}</Text>
-              </div>
-            </div>
+            <Divider plain>1. Dados Pessoais, Contato &amp; Endereço</Divider>
+            <Descriptions
+              bordered
+              size="small"
+              column={{ xs: 1, sm: 2 }}
+              style={{ marginBottom: 14 }}
+              labelStyle={{ fontWeight: 600, background: '#F9F7F2', width: 135 }}
+            >
+              <Descriptions.Item label="Nome Completo" span={2}>
+                <Text strong copyable>
+                  {alunoEmAnalise.nome}
+                </Text>
+              </Descriptions.Item>
+              <Descriptions.Item label="CPF">
+                <Text copyable>{alunoEmAnalise.cpf || 'Não informado'}</Text>
+              </Descriptions.Item>
+              <Descriptions.Item label="RG">
+                <Text copyable>{alunoEmAnalise.rg || 'Não informado'}</Text>
+              </Descriptions.Item>
+              <Descriptions.Item label="E-mail" span={2}>
+                {alunoEmAnalise.email ? (
+                  <Text copyable>{alunoEmAnalise.email}</Text>
+                ) : (
+                  <Text type="secondary">Não informado</Text>
+                )}
+              </Descriptions.Item>
+              <Descriptions.Item label="Telefone / WhatsApp">
+                <Text copyable>{alunoEmAnalise.telefone || 'Não informado'}</Text>
+              </Descriptions.Item>
+              <Descriptions.Item label="CEP">
+                {alunoEmAnalise.cep || 'Não informado'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Endereço Completo" span={2}>
+                {alunoEmAnalise.endereco || 'Não informado'}
+                {alunoEmAnalise.numero ? `, nº ${alunoEmAnalise.numero}` : ''}
+              </Descriptions.Item>
+              <Descriptions.Item label="Bairro / Cidade" span={2}>
+                {alunoEmAnalise.bairro || 'Não informado'} — Capivari/SP
+              </Descriptions.Item>
+            </Descriptions>
+
+            <Divider plain>2. Dados Acadêmicos</Divider>
+            <Descriptions
+              bordered
+              size="small"
+              column={{ xs: 1, sm: 2 }}
+              style={{ marginBottom: 14 }}
+              labelStyle={{ fontWeight: 600, background: '#F9F7F2', width: 145 }}
+            >
+              <Descriptions.Item label="Instituição" span={2}>
+                {alunoEmAnalise.instituicao || 'Não informado'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Curso">
+                {alunoEmAnalise.curso || 'Não informado'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Cidade">
+                {alunoEmAnalise.cidadeInstituicao || 'Não informado'}
+              </Descriptions.Item>
+            </Descriptions>
+
+            <Divider plain>3. Domicílio Bancário &amp; PIX</Divider>
+            <Descriptions
+              bordered
+              size="small"
+              column={{ xs: 1, sm: 2 }}
+              style={{ marginBottom: 14 }}
+              labelStyle={{ fontWeight: 600, background: '#F9F7F2', width: 135 }}
+            >
+              <Descriptions.Item label="Banco" span={2}>
+                {alunoEmAnalise.banco || 'Não informado'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Agência">
+                {alunoEmAnalise.agencia || 'Não informado'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Conta">
+                {alunoEmAnalise.conta || 'Não informado'}
+              </Descriptions.Item>
+              <Descriptions.Item label={`Chave PIX (${alunoEmAnalise.tipoChavePix})`} span={2}>
+                <Text code copyable>
+                  {alunoEmAnalise.chavePix || 'Não informado'}
+                </Text>
+              </Descriptions.Item>
+            </Descriptions>
 
             {/* ANEXO III: COMPOSIÇÃO E RENDA FAMILIAR */}
-            {alunoEmAnalise.membrosFamilia && alunoEmAnalise.membrosFamilia.length > 0 && (
+            {((alunoEmAnalise.membrosFamilia && alunoEmAnalise.membrosFamilia.length > 0) ||
+              alunoEmAnalise.faixaReembolso === '100%') && (
               <>
-                <Divider plain>Anexo III — Composição e Renda Familiar</Divider>
+                <Divider plain>4. Anexo III — Membros e Renda Familiar</Divider>
                 <div style={{ marginBottom: 16 }}>
-                  <Alert
-                    type={somaRendaAlunoAnalise <= TETO_RENDA_FAIXA_100 ? 'success' : 'warning'}
-                    showIcon
-                    message={`Renda Familiar Total Declarada: R$ ${somaRendaAlunoAnalise.toFixed(2)} (Teto 100%: R$ ${TETO_RENDA_FAIXA_100.toFixed(2)})`}
-                    style={{ marginBottom: 10, borderRadius: 6 }}
-                  />
-                  <Table
-                    size="small"
-                    pagination={false}
-                    rowKey={(r, idx) => `${r.nomeCompleto}-${idx}`}
-                    dataSource={alunoEmAnalise.membrosFamilia}
-                    columns={[
-                      { title: 'Nome', dataIndex: 'nomeCompleto', key: 'nome' },
-                      { title: 'Parentesco', dataIndex: 'parentesco', key: 'par' },
-                      { title: 'Profissão', dataIndex: 'profissao', key: 'prof' },
-                      {
-                        title: 'Renda',
-                        dataIndex: 'renda',
-                        key: 'renda',
-                        align: 'right' as const,
-                        render: (v: number) => `R$ ${(Number(v) || 0).toFixed(2)}`,
-                      },
-                    ]}
-                  />
+                  {alunoEmAnalise.membrosFamilia && alunoEmAnalise.membrosFamilia.length > 0 ? (
+                    <>
+                      <Alert
+                        type={somaRendaAlunoAnalise <= TETO_RENDA_FAIXA_100 ? 'success' : 'warning'}
+                        showIcon
+                        message={`Renda Familiar Total Declarada: R$ ${somaRendaAlunoAnalise.toFixed(2)} (Teto 100%: R$ ${TETO_RENDA_FAIXA_100.toFixed(2)})`}
+                        style={{ marginBottom: 10, borderRadius: 6 }}
+                      />
+                      <Table
+                        size="small"
+                        pagination={false}
+                        scroll={{ x: 480 }}
+                        rowKey={(r, idx) => `${r.nomeCompleto}-${idx}`}
+                        dataSource={alunoEmAnalise.membrosFamilia}
+                        columns={[
+                          { title: 'Nome Completo', dataIndex: 'nomeCompleto', key: 'nome' },
+                          {
+                            title: 'Data Nasc.',
+                            dataIndex: 'dataNasc',
+                            key: 'dataNasc',
+                            render: (v: string) => v || '-',
+                          },
+                          { title: 'Parentesco', dataIndex: 'parentesco', key: 'par' },
+                          {
+                            title: 'Profissão',
+                            dataIndex: 'profissao',
+                            key: 'prof',
+                            render: (v: string) => v || '-',
+                          },
+                          {
+                            title: 'Renda',
+                            dataIndex: 'renda',
+                            key: 'renda',
+                            align: 'right' as const,
+                            render: (v: number) => `R$ ${(Number(v) || 0).toFixed(2)}`,
+                          },
+                        ]}
+                      />
+                    </>
+                  ) : (
+                    <Alert
+                      type="info"
+                      showIcon
+                      message="Nenhum outro membro familiar informado (apenas o próprio requerente)"
+                      style={{ borderRadius: 6 }}
+                    />
+                  )}
                 </div>
               </>
             )}
@@ -2075,7 +2223,7 @@ export const PainelSecretaria: React.FC = () => {
             {/* ASSINATURA FACIAL */}
             {alunoEmAnalise.assinaturaFacial && (
               <>
-                <Divider plain>Assinatura Digital por Reconhecimento Facial</Divider>
+                <Divider plain>5. Assinatura Digital Facial &amp; Aceite Legal</Divider>
                 <div
                   style={{
                     display: 'flex',
@@ -2102,7 +2250,7 @@ export const PainelSecretaria: React.FC = () => {
                       <strong>Hash Biométrico:</strong>{' '}
                       <Text code>{alunoEmAnalise.assinaturaFacial.hashAssinatura}</Text>
                     </div>
-                    <div>
+                    <div style={{ marginTop: 2 }}>
                       <strong>Motor:</strong>{' '}
                       {alunoEmAnalise.assinaturaFacial.motor === 'UNIFACE_API'
                         ? 'UniFace ArcFace'
@@ -2114,8 +2262,13 @@ export const PainelSecretaria: React.FC = () => {
                           Prova de Vida Validada
                         </Tag>
                       )}
+                      {alunoEmAnalise.assinaturaFacial.leuLeiEDecreto && (
+                        <Tag color="success" style={{ marginLeft: 4 }}>
+                          Aceite da Lei nº 5.103/2017 e Decreto nº 6.892/2019 confirmado
+                        </Tag>
+                      )}
                     </div>
-                    <div style={{ color: '#59615C' }}>
+                    <div style={{ color: '#59615C', marginTop: 2 }}>
                       Assinado em {dayjs(alunoEmAnalise.assinaturaFacial.dataHora).format('DD/MM/YYYY [às] HH:mm:ss')}
                     </div>
                   </div>
@@ -2123,7 +2276,7 @@ export const PainelSecretaria: React.FC = () => {
               </>
             )}
 
-            <Divider plain>Comprovação Documental Anexada</Divider>
+            <Divider plain>6. Comprovação Documental Anexada</Divider>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 20 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <Text>1. Comprovante de Residência em Capivari</Text>

@@ -387,6 +387,7 @@ export const AssinaturaFacialBox: React.FC<Props> = ({
         atingiuAlvo =
           analise.isCentered &&
           analise.isFrontal &&
+          !analise.oculosEscurosDetectados &&
           analise.brightness >= 40 &&
           analise.brightness <= 238 &&
           analise.confidence >= 0.56 &&
@@ -438,6 +439,7 @@ export const AssinaturaFacialBox: React.FC<Props> = ({
         atingiuAlvo =
           analise.isCentered &&
           frontalCaptura &&
+          !analise.oculosEscurosDetectados &&
           analise.brightness >= 38 &&
           analise.brightness <= 240 &&
           analise.confidence >= 0.56 &&

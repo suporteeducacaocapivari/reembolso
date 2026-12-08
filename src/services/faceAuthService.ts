@@ -64,6 +64,7 @@ export interface AnaliseFrameAoVivo {
   realScore: number | null;
   liveScore: number | null;
   embedding: number[] | null;
+  oculosEscurosDetectados?: boolean;
   avisoQualidade: string | null;
 }
 
@@ -283,11 +284,11 @@ export function capturarFotoFrontalLimpa(video: HTMLVideoElement): string {
 /**
  * Mede brilho médio e nitidez (variância do Laplaciano) dentro da região do rosto detectado.
  */
-function medirBrilhoENitidezRegiao(
+function medirRegiaoFacial(
   video: HTMLVideoElement,
   canvasAux: HTMLCanvasElement,
   boxRaw: [number, number, number, number]
-): { brightness: number; sharpness: number } {
+): { brightness: number; sharpness: number; oculosEscurosDetectados: boolean } {
   const vw = video.videoWidth || 640;
   const vh = video.videoHeight || 480;
   const size = 64;
@@ -295,7 +296,7 @@ function medirBrilhoENitidezRegiao(
   if (canvasAux.height !== size) canvasAux.height = size;
 
   const ctx = canvasAux.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return { brightness: 128, sharpness: 30 };
+  if (!ctx) return { brightness: 128, sharpness: 30, oculosEscurosDetectados: false };
 
   const sx = Math.max(0, Math.floor(boxRaw[0] * vw));
   const sy = Math.max(0, Math.floor(boxRaw[1] * vh));
@@ -328,7 +329,56 @@ function medirBrilhoENitidezRegiao(
     }
   }
   const sharpness = countLap > 0 ? somaLap / countLap : 30;
-  return { brightness, sharpness };
+
+  // Heurística conservadora: detecta lentes escuras/óculos de sol comparando região dos olhos
+  // com a iluminação das bochechas, permitindo óculos de grau com lentes transparentes.
+  let somaEsq = 0;
+  let darkEsq = 0;
+  let countEsq = 0;
+  let somaDir = 0;
+  let darkDir = 0;
+  let countDir = 0;
+  let somaBochecha = 0;
+  let countBochecha = 0;
+
+  for (let y = 17; y <= 28; y++) {
+    for (let x = 12; x <= 27; x++) {
+      const v = lum[y * size + x];
+      somaEsq += v;
+      if (v < 58) darkEsq++;
+      countEsq++;
+    }
+    for (let x = 36; x <= 51; x++) {
+      const v = lum[y * size + x];
+      somaDir += v;
+      if (v < 58) darkDir++;
+      countDir++;
+    }
+  }
+
+  for (let y = 36; y <= 47; y++) {
+    for (let x = 15; x <= 49; x++) {
+      somaBochecha += lum[y * size + x];
+      countBochecha++;
+    }
+  }
+
+  const mediaOlhoEsq = countEsq > 0 ? somaEsq / countEsq : brightness;
+  const mediaOlhoDir = countDir > 0 ? somaDir / countDir : brightness;
+  const fracEscuraEsq = countEsq > 0 ? darkEsq / countEsq : 0;
+  const fracEscuraDir = countDir > 0 ? darkDir / countDir : 0;
+  const mediaBochecha = countBochecha > 0 ? somaBochecha / countBochecha : brightness;
+
+  const oculosEscurosDetectados =
+    mediaBochecha >= 78 &&
+    mediaOlhoEsq < 56 &&
+    mediaOlhoDir < 56 &&
+    mediaOlhoEsq < mediaBochecha * 0.46 &&
+    mediaOlhoDir < mediaBochecha * 0.46 &&
+    fracEscuraEsq >= 0.65 &&
+    fracEscuraDir >= 0.65;
+
+  return { brightness, sharpness, oculosEscurosDetectados };
 }
 
 function selecionarMaiorRosto(faces: FaceResult[]): FaceResult {
@@ -373,6 +423,7 @@ export async function analisarFrameAoVivo(
       realScore: null,
       liveScore: null,
       embedding: null,
+      oculosEscurosDetectados: false,
       avisoQualidade: 'Nenhum rosto detectado. Centralize seu rosto dentro do guia oval.',
     };
   }
@@ -395,6 +446,7 @@ export async function analisarFrameAoVivo(
       realScore: null,
       liveScore: null,
       embedding: null,
+      oculosEscurosDetectados: false,
       avisoQualidade: 'Detectamos mais de uma pessoa na câmera. Apenas você deve aparecer no quadro.',
     };
   }
@@ -412,18 +464,23 @@ export async function analisarFrameAoVivo(
   const isCentered = centerX >= 0.26 && centerX <= 0.74 && centerY >= 0.22 && centerY <= 0.76;
   const isFrontal = Math.abs(yawDeg) <= 13 && Math.abs(pitchDeg) <= 13 && Math.abs(rollDeg) <= 16;
 
-  const { brightness, sharpness } = medirBrilhoENitidezRegiao(video, canvasAux, boxRaw);
+  const { brightness, sharpness, oculosEscurosDetectados } = medirRegiaoFacial(video, canvasAux, boxRaw);
   const embedding = Array.isArray(face.embedding) && face.embedding.length >= 128 ? face.embedding : null;
   const realScore = typeof face.real === 'number' ? face.real : null;
   const liveScore = typeof face.live === 'number' ? face.live : null;
+  const oculosEscuros = isFrontal && isCentered && oculosEscurosDetectados;
 
   let avisoQualidade: string | null = null;
   if (brightness < 42) {
     avisoQualidade = 'Ambiente escuro. Ilumine melhor o rosto de frente para evitar falhas.';
   } else if (brightness > 238) {
     avisoQualidade = 'Excesso de luz ou contra-luz. Evite janelas ou lâmpadas atrás de você.';
+  } else if (oculosEscuros) {
+    avisoQualidade =
+      'Óculos escuros detectados. Retire óculos de sol (óculos de grau com lentes transparentes são aceitos).';
   } else if (confidence < 0.62) {
-    avisoQualidade = 'Rosto pouco visível. Retire óculos escuros, máscara ou boné.';
+    avisoQualidade =
+      'Rosto pouco visível. Retire óculos escuros, máscara ou boné (óculos de grau transparentes são aceitos).';
   } else if (sharpness < 11) {
     avisoQualidade = 'Imagem levemente borrada. Mantenha o dispositivo e o rosto firmes.';
   } else if (faceWidthRatio < 0.16) {
@@ -449,6 +506,7 @@ export async function analisarFrameAoVivo(
     realScore,
     liveScore,
     embedding,
+    oculosEscurosDetectados: oculosEscuros,
     avisoQualidade,
   };
 }
@@ -656,7 +714,7 @@ export async function validarEAssinarComRosto(
         if (fotoReferenciaBase64 && json.match === false) {
           const pct = Math.round(Number(json.similarity ?? 0) * 100);
           throw new Error(
-            `O rosto capturado não conferiu com a foto cadastrada no seu perfil (similaridade ${pct}%). Retire óculos, boné ou máscara, ilumine o rosto de frente e tente novamente.`
+            `O rosto capturado não conferiu com a foto cadastrada no seu perfil (similaridade ${pct}%). Retire óculos escuros, boné ou máscara (óculos de grau transparentes são aceitos), ilumine o rosto de frente e tente novamente.`
           );
         }
 
@@ -700,7 +758,7 @@ export async function validarEAssinarComRosto(
     const embCaptura = await extrairEmbeddingsImagem(human, fotoBase64, 0.45);
     if (embCaptura.length === 0) {
       throw new Error(
-        'Não foi possível identificar um rosto nítido na captura. Retire óculos escuros, máscara ou boné e tente em local iluminado.'
+        'Não foi possível identificar um rosto nítido na captura. Retire óculos escuros, máscara ou boné (óculos de grau transparentes são aceitos) e tente em local iluminado.'
       );
     }
     framesParaComparar = [
@@ -743,7 +801,7 @@ export async function validarEAssinarComRosto(
     if (scoreFinal < LIMIAR_MATCH_HUMAN) {
       const pct = Math.round(scoreFinal * 100);
       throw new Error(
-        `O rosto capturado não confere com a foto cadastrada no seu perfil (compatibilidade ${pct}%). Retire óculos, máscara ou boné, posicione-se com luz de frente para o rosto e tente novamente.`
+        `O rosto capturado não confere com a foto cadastrada no seu perfil (compatibilidade ${pct}%). Retire óculos escuros, máscara ou boné (óculos de grau transparentes são aceitos), posicione-se com luz de frente para o rosto e tente novamente.`
       );
     }
   }

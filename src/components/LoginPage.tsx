@@ -998,7 +998,7 @@ export const LoginPage: React.FC<{ onOpenCookies?: () => void }> = ({ onOpenCook
                           habilitado={podeCapturarBiometriaCadastro}
                           assinaturaAtual={biometriaCadastro}
                           tituloCustomizado="Cadastrar Foto Facial de Perfil"
-                          descricaoCustomizada="Clique abaixo para ler as orientações (sem óculos ou máscara), realizar os movimentos na câmera e salvar sua foto oficial."
+                          descricaoCustomizada="Clique abaixo para ler as orientações (óculos de grau aceitos; sem óculos escuros ou máscara), realizar os movimentos na câmera e salvar sua foto oficial."
                           onAssinado={(res) => {
                             setErro(null);
                             setBiometriaCadastro(res);

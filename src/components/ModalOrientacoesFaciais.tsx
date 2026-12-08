@@ -36,9 +36,9 @@ interface ItemOrientacao {
 const ORIENTACOES_FACIAIS: ItemOrientacao[] = [
   {
     icone: <EyeOutlined />,
-    titulo: 'Retire os óculos (de grau escuros ou de sol)',
+    titulo: 'Óculos de grau são aceitos (retire apenas óculos escuros)',
     descricao:
-      'Armações grossas e reflexos nas lentes podem dificultar a leitura precisa dos olhos e do rosto.',
+      'Você pode manter seus óculos de grau com lentes transparentes; retire apenas óculos de sol ou lentes escuras e evite reflexo forte nas lentes.',
   },
   {
     icone: <SmileOutlined />,
