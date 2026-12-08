@@ -3,6 +3,7 @@ import { readBarcodes } from 'zxing-wasm/reader';
 import { Html5Qrcode } from 'html5-qrcode';
 import { createWorker } from 'tesseract.js';
 import {
+  consultarValorSefazPorQr,
   decodificarQrCodeFiscal,
   validarOuRepararChave44,
   type DadosQrCodeFiscal,
@@ -494,12 +495,28 @@ export async function extrairDadosLocaisReais(
     ? await lerQrCodeDeArquivoImagem(file)
     : null;
 
+  if (dadosChave?.urlVerificacao && (!dadosChave.valorTotal || !dadosChave.dataEmissao)) {
+    const sefazRes = await consultarValorSefazPorQr(dadosChave.urlVerificacao);
+    if (sefazRes) {
+      dadosChave = {
+        ...dadosChave,
+        valorTotal: sefazRes.valorTotal ?? dadosChave.valorTotal,
+        dataEmissao: sefazRes.dataEmissao ?? dadosChave.dataEmissao,
+        empresaEmissora: sefazRes.empresaEmissora ?? dadosChave.empresaEmissora,
+      };
+    }
+  }
+
   let ocrValor: number | null = null;
   let ocrData: string | null = null;
   let ocrNumero: string | null = null;
   let ocrCnpj: string | null = null;
 
-  if (file.type.startsWith('image/')) {
+  const precisaOcr =
+    file.type.startsWith('image/') &&
+    (!dadosChave || !dadosChave.valorTotal || !dadosChave.dataEmissao);
+
+  if (precisaOcr) {
     try {
       const img = await carregarImagemDeFile(file);
       const worker = await createWorker('por');
@@ -600,8 +617,8 @@ export async function extrairDadosLocaisReais(
       ? 'MEDIA'
       : 'BAIXA';
 
-  let empresaFinal = '';
-  if (cnpjFinal) {
+  let empresaFinal = dadosChave?.empresaEmissora || '';
+  if (!empresaFinal && cnpjFinal) {
     empresaFinal = await consultarRazaoSocialPorCnpj(cnpjFinal);
   }
 

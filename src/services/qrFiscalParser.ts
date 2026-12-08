@@ -276,6 +276,12 @@ export function decodificarQrCodeFiscal(textoQr: string): DadosQrCodeFiscal | nu
   };
 }
 
+const sefazCache = new Map<
+  string,
+  { ts: number; data: { valorTotal?: number; dataEmissao?: string; empresaEmissora?: string } | null }
+>();
+const SEFAZ_CACHE_TTL_MS = 30000;
+
 /**
  * Consulta o portal público da SEFAZ via Edge Function para obter o valor total quando o QR Code
  * traz apenas a URL de consulta (caso comum de BP-e e NFC-e v2 online). Nunca lança erro.
@@ -285,6 +291,11 @@ export async function consultarValorSefazPorQr(
 ): Promise<{ valorTotal?: number; dataEmissao?: string; empresaEmissora?: string } | null> {
   if (!isSupabaseConfigured || !supabase || !/^https?:\/\//i.test(urlQr)) {
     return null;
+  }
+
+  const cached = sefazCache.get(urlQr);
+  if (cached && Date.now() - cached.ts < SEFAZ_CACHE_TTL_MS) {
+    return cached.data;
   }
 
   try {
@@ -305,16 +316,24 @@ export async function consultarValorSefazPorQr(
       error?: unknown;
     };
 
-    if (error || !data || !data.ok) return null;
+    if (error || !data || !data.ok) {
+      sefazCache.set(urlQr, { ts: Date.now(), data: null });
+      return null;
+    }
     const valorNum = Number(data.valor_total);
     const temValor = Number.isFinite(valorNum) && valorNum > 0;
-    if (!temValor && !data.data_emissao && !data.empresa_emissora) return null;
+    if (!temValor && !data.data_emissao && !data.empresa_emissora) {
+      sefazCache.set(urlQr, { ts: Date.now(), data: null });
+      return null;
+    }
 
-    return {
+    const res = {
       valorTotal: temValor ? valorNum : undefined,
       dataEmissao: data.data_emissao || undefined,
       empresaEmissora: data.empresa_emissora || undefined,
     };
+    sefazCache.set(urlQr, { ts: Date.now(), data: res });
+    return res;
   } catch {
     return null;
   }
