@@ -56,6 +56,10 @@ CREATE TABLE IF NOT EXISTS public.alunos (
   faixa_reembolso VARCHAR(10) NOT NULL DEFAULT '75%' CHECK (faixa_reembolso IN ('75%', '100%')),
   status VARCHAR(30) NOT NULL DEFAULT 'EM_ANALISE' CHECK (status IN ('EM_ANALISE', 'APROVADO', 'PENDENTE_CORRECAO', 'REPROVADO')),
   motivo_pendencia TEXT,
+  data_envio TIMESTAMPTZ,
+  deferido_por_nome VARCHAR(255),
+  deferido_por_email VARCHAR(255),
+  deferido_em TIMESTAMPTZ,
 
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -70,6 +74,10 @@ ALTER TABLE public.alunos ADD COLUMN IF NOT EXISTS assinatura_facial_score NUMER
 ALTER TABLE public.alunos ADD COLUMN IF NOT EXISTS assinatura_facial_motor VARCHAR(30);
 ALTER TABLE public.alunos ADD COLUMN IF NOT EXISTS leu_lei_e_decreto BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE public.alunos ADD COLUMN IF NOT EXISTS meses_fechados TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];
+ALTER TABLE public.alunos ADD COLUMN IF NOT EXISTS data_envio TIMESTAMPTZ;
+ALTER TABLE public.alunos ADD COLUMN IF NOT EXISTS deferido_por_nome VARCHAR(255);
+ALTER TABLE public.alunos ADD COLUMN IF NOT EXISTS deferido_por_email VARCHAR(255);
+ALTER TABLE public.alunos ADD COLUMN IF NOT EXISTS deferido_em TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS idx_alunos_status ON public.alunos(status);
 CREATE INDEX IF NOT EXISTS idx_alunos_cpf ON public.alunos(cpf);

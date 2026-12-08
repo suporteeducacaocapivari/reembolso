@@ -1775,11 +1775,25 @@ export const PainelSecretaria: React.FC = () => {
                 size="small"
                 icon={<FilePdfOutlined />}
                 style={{ borderColor: '#1B5E3A', color: '#1B5E3A' }}
-                onClick={() =>
-                  gerarPdfRequerimento(alunoEmAnalise)
+                onClick={() => {
+                  const dadosPdf: AlunoCadastro = { ...alunoEmAnalise };
+                  if (dadosPdf.status === 'APROVADO' && !dadosPdf.deferidoPorNome) {
+                    const regDeferimento = auditoriaSistema.find(
+                      (r) =>
+                        r.modulo === 'RECADASTRO' &&
+                        r.acao.includes('Deferido') &&
+                        (r.alvo.includes(dadosPdf.cpf) || r.alvo === dadosPdf.id)
+                    );
+                    if (regDeferimento) {
+                      dadosPdf.deferidoPorNome = regDeferimento.usuarioNome;
+                      dadosPdf.deferidoPorEmail = regDeferimento.usuarioEmail;
+                      dadosPdf.deferidoEm = regDeferimento.dataHora;
+                    }
+                  }
+                  gerarPdfRequerimento(dadosPdf)
                     .then(() => message.success('Requerimento oficial baixado em PDF!'))
-                    .catch(() => message.error('Erro ao gerar PDF.'))
-                }
+                    .catch(() => message.error('Erro ao gerar PDF.'));
+                }}
               >
                 Baixar PDF ({alunoEmAnalise.faixaReembolso === '100%' ? 'Anexo II+III' : 'Anexo I'})
               </Button>
@@ -2021,6 +2035,16 @@ export const PainelSecretaria: React.FC = () => {
                   <Radio.Button value="100%">Faixa Integral (100%)</Radio.Button>
                 </Radio.Group>
               </div>
+              {faixaDefinida === '100%' &&
+                (!alunoEmAnalise?.membrosFamilia || alunoEmAnalise.membrosFamilia.length === 0) && (
+                  <Alert
+                    type="warning"
+                    showIcon
+                    message="Anexo III sem membros declarados"
+                    description="O estudante não enviou lista de membros familiares para 100% (ou declarou residir sozinho). Ao deferir em 100%, o Anexo III do PDF será emitido constando apenas o próprio requerente."
+                    style={{ marginTop: 10, borderRadius: 6 }}
+                  />
+                )}
             </div>
 
             <div>

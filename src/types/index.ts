@@ -117,6 +117,10 @@ export interface AlunoCadastro {
   status: StatusRecadastro;
   motivoPendencia?: string;
   dataAtualizacao: string;
+  dataEnvio?: string;
+  deferidoPorNome?: string;
+  deferidoPorEmail?: string;
+  deferidoEm?: string;
   assinaturaFacial?: {
     fotoBase64: string;
     hashAssinatura: string;

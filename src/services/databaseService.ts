@@ -61,6 +61,10 @@ function mapAlunoFromDb(row: any): AlunoCadastro {
     status: row.status || 'EM_ANALISE',
     motivoPendencia: row.motivo_pendencia || undefined,
     dataAtualizacao: row.updated_at || row.created_at || new Date().toISOString(),
+    dataEnvio: row.data_envio || row.assinatura_facial_data || row.created_at || undefined,
+    deferidoPorNome: row.deferido_por_nome || undefined,
+    deferidoPorEmail: row.deferido_por_email || undefined,
+    deferidoEm: row.deferido_em || undefined,
     assinaturaFacial,
     membrosFamilia: (row.membros_familia || []).map((m: any) => ({
       nomeCompleto: m.nome_completo,
@@ -186,6 +190,7 @@ export async function salvarRecadastroDb(aluno: AlunoCadastro): Promise<DbAction
     ...basePayload,
     ...(aluno.userId && isUuid(aluno.userId) ? { user_id: aluno.userId } : {}),
     ...(aluno.mesesFechados ? { meses_fechados: aluno.mesesFechados } : {}),
+    ...(aluno.dataEnvio ? { data_envio: aluno.dataEnvio } : {}),
     ...(aluno.assinaturaFacial
       ? {
           assinatura_facial_foto: aluno.assinaturaFacial.fotoBase64,
@@ -258,17 +263,44 @@ export async function julgarRecadastroDb(
   alunoId: string,
   status: StatusRecadastro,
   faixa?: FaixaReembolso,
-  motivo?: string
+  motivo?: string,
+  deferidoPor?: { nome?: string; email?: string }
 ): Promise<DbActionResult> {
   if (!supabase || !isUuid(alunoId)) return { ok: true };
-  const { error } = await supabase
+
+  const baseUpdate = {
+    status,
+    ...(faixa ? { faixa_reembolso: faixa } : {}),
+    motivo_pendencia: status === 'PENDENTE_CORRECAO' || status === 'REPROVADO' ? motivo ?? null : null,
+  };
+
+  const extendedUpdate =
+    status === 'APROVADO'
+      ? {
+          ...baseUpdate,
+          deferido_por_nome: deferidoPor?.nome || null,
+          deferido_por_email: deferidoPor?.email || null,
+          deferido_em: new Date().toISOString(),
+        }
+      : {
+          ...baseUpdate,
+          deferido_por_nome: null,
+          deferido_por_email: null,
+          deferido_em: null,
+        };
+
+  let { error } = await supabase
     .from('alunos')
-    .update({
-      status,
-      ...(faixa ? { faixa_reembolso: faixa } : {}),
-      motivo_pendencia: status === 'PENDENTE_CORRECAO' || status === 'REPROVADO' ? motivo ?? null : null,
-    })
+    .update(extendedUpdate)
     .eq('id', alunoId);
+
+  if (error && error.message.toLowerCase().includes('column')) {
+    const retry = await supabase
+      .from('alunos')
+      .update(baseUpdate)
+      .eq('id', alunoId);
+    error = retry.error;
+  }
 
   if (error) {
     console.warn('Erro ao julgar recadastro no banco:', error.message);

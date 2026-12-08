@@ -58,7 +58,7 @@ const { Option } = Select;
 
 export const RecadastroFase1: React.FC = () => {
   const { user, atualizarPerfilUsuario } = useAuth();
-  const { alunoAtual, atualizarCadastroAluno, configPrazos } = useApp();
+  const { alunoAtual, atualizarCadastroAluno, configPrazos, auditoriaSistema } = useApp();
   const janelaRecadastro = avaliarJanelaRecadastro(configPrazos);
   const dataAtualizacaoAluno = alunoAtual.dataAtualizacao
     ? dayjs(alunoAtual.dataAtualizacao).format('YYYY-MM-DD')
@@ -70,6 +70,15 @@ export const RecadastroFase1: React.FC = () => {
   const [form] = Form.useForm();
   const [faixaDesejada, setFaixaDesejada] = useState<FaixaReembolso>(
     alunoAtual.faixaReembolso || '75%'
+  );
+  const [semOutrosMembros, setSemOutrosMembros] = useState<boolean>(
+    () =>
+      Boolean(
+        alunoAtual.membrosFamilia &&
+          alunoAtual.membrosFamilia.length === 1 &&
+          alunoAtual.membrosFamilia[0]?.parentesco?.toLowerCase().includes('requerente') &&
+          Number(alunoAtual.membrosFamilia[0]?.renda || 0) === 0
+      )
   );
   const [enviadoSucesso, setEnviadoSucesso] = useState(false);
   const [submetendo, setSubmetendo] = useState(false);
@@ -217,11 +226,13 @@ export const RecadastroFase1: React.FC = () => {
       } else if (currentStep === 1) {
         await form.validateFields(['banco', 'agencia', 'conta', 'tipoChavePix', 'chavePix']);
       } else if (currentStep === 2) {
-        if (faixaDesejada === '100%') {
+        if (faixaDesejada === '100%' && !semOutrosMembros) {
           const membros = (form.getFieldValue('membrosFamilia') || []) as MembroFamiliar[];
           const validos = membros.filter((m) => m?.nomeCompleto?.trim());
           if (validos.length === 0) {
-            message.error('Para a faixa de 100%, informe ao menos um membro da composição familiar (Anexo III).');
+            message.error(
+              'Para a faixa de 100%, informe ao menos um membro familiar ou marque a opção declarando que mora sozinho / não há outros membros (Anexo III).'
+            );
             return;
           }
         }
@@ -310,8 +321,27 @@ export const RecadastroFase1: React.FC = () => {
 
     setSubmetendo(true);
     try {
+      const nomeSubmetido = String(values.nome || alunoAtual.nome || '').trim();
+      const membrosSubmetidos =
+        faixaDesejada === '100%'
+          ? semOutrosMembros
+            ? [
+                {
+                  nomeCompleto: `${nomeSubmetido} (único morador)`,
+                  dataNasc: '',
+                  parentesco: 'Requerente',
+                  profissao: 'Estudante',
+                  renda: 0,
+                },
+              ]
+            : ((values.membrosFamilia as MembroFamiliar[] | undefined) || []).filter((m) =>
+                m?.nomeCompleto?.trim()
+              )
+          : (values.membrosFamilia as MembroFamiliar[] | undefined);
+
       const res = await atualizarCadastroAluno({
         ...(values as Partial<AlunoCadastro>),
+        ...(membrosSubmetidos ? { membrosFamilia: membrosSubmetidos } : {}),
         faixaReembolso: faixaDesejada,
         comprovanteResidenciaUrl: docResidenciaUrl,
         comprovanteMatriculaUrl: docMatriculaUrl,
@@ -338,15 +368,31 @@ export const RecadastroFase1: React.FC = () => {
   const handleBaixarPdfOficial = async () => {
     setGerandoPdf(true);
     try {
-      const values = form.getFieldsValue(true);
-      const dadosParaPdf: AlunoCadastro = {
-        ...alunoAtual,
-        ...values,
-        faixaReembolso: faixaDesejada,
-      };
-      await gerarPdfRequerimento(dadosParaPdf);
+      const baseDados: AlunoCadastro = jaDeferidoNoCicloAtual
+        ? { ...alunoAtual }
+        : {
+            ...alunoAtual,
+            ...(form.getFieldsValue(true) as Partial<AlunoCadastro>),
+            faixaReembolso: faixaDesejada,
+          };
+
+      if (baseDados.status === 'APROVADO' && !baseDados.deferidoPorNome) {
+        const regDeferimento = auditoriaSistema.find(
+          (r) =>
+            r.modulo === 'RECADASTRO' &&
+            r.acao.includes('Deferido') &&
+            (r.alvo.includes(baseDados.cpf) || r.alvo === baseDados.id)
+        );
+        if (regDeferimento) {
+          baseDados.deferidoPorNome = regDeferimento.usuarioNome;
+          baseDados.deferidoPorEmail = regDeferimento.usuarioEmail;
+          baseDados.deferidoEm = regDeferimento.dataHora;
+        }
+      }
+
+      await gerarPdfRequerimento(baseDados);
       message.success(
-        faixaDesejada === '100%'
+        baseDados.faixaReembolso === '100%'
           ? 'PDF oficial (Anexo II + Termo de Ciência + Anexo III) gerado com sucesso!'
           : 'PDF oficial (Anexo I + Termo de Ciência) gerado com sucesso!'
       );
@@ -706,8 +752,16 @@ export const RecadastroFase1: React.FC = () => {
               </Radio.Group>
             </Form.Item>
 
-            {/* ANEXO III: DECLARAÇÃO DE MEMBROS E RENDA FAMILIAR (SOMENTE 100%) */}
-            {faixaDesejada === '100%' && (
+            {/* INFORMATIVO PARA 75% vs ANEXO III PARA 100% */}
+            {faixaDesejada !== '100%' ? (
+              <Alert
+                type="info"
+                showIcon
+                message="Anexo I (75%) selecionado"
+                description="Na faixa de 75% não é obrigatório declarar membros e renda familiar. Caso deseje concorrer à faixa integral de 100%, selecione a opção 'Anexo II + III — Faixa de 100%' acima para preencher a Declaração Familiar (Anexo III)."
+                style={{ marginBottom: 20, borderRadius: 6 }}
+              />
+            ) : (
               <Card
                 size="small"
                 style={{ marginBottom: 20, background: '#F9F7F2', borderColor: '#C99B53', borderRadius: 6 }}
@@ -722,6 +776,40 @@ export const RecadastroFase1: React.FC = () => {
                   </div>
                 }
               >
+                <div
+                  style={{
+                    marginBottom: 14,
+                    padding: '10px 12px',
+                    background: '#FFFDF8',
+                    border: '1px solid #E5DFD0',
+                    borderRadius: 6,
+                  }}
+                >
+                  <Checkbox
+                    checked={semOutrosMembros}
+                    onChange={(e) => {
+                      const marcado = e.target.checked;
+                      setSemOutrosMembros(marcado);
+                      if (marcado) {
+                        const nomeAtual = String(form.getFieldValue('nome') || alunoAtual.nome || 'Requerente').trim();
+                        form.setFieldValue('membrosFamilia', [
+                          {
+                            nomeCompleto: `${nomeAtual} (único morador)`,
+                            dataNasc: '',
+                            parentesco: 'Requerente',
+                            profissao: 'Estudante',
+                            renda: 0,
+                          },
+                        ]);
+                      }
+                    }}
+                  >
+                    <Text strong style={{ color: '#1F2421' }}>
+                      Moro sozinho / Não há outros membros familiares para declarar (apenas eu, requerente)
+                    </Text>
+                  </Checkbox>
+                </div>
+
                 {excedeTeto100 && (
                   <Alert
                     type="warning"
@@ -733,60 +821,116 @@ export const RecadastroFase1: React.FC = () => {
                   />
                 )}
 
-                <Form.List name="membrosFamilia">
-                  {(fields, { add, remove }) => (
-                    <>
-                      {fields.map(({ key, name, ...restField }) => (
-                        <div
-                          key={key}
-                          style={{
-                            display: 'grid',
-                            gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))',
-                            gap: 8,
-                            marginBottom: 8,
-                            alignItems: 'center',
-                          }}
-                        >
-                          <Form.Item
-                            {...restField}
-                            name={[name, 'nomeCompleto']}
-                            rules={[{ required: true, message: 'Informe o nome' }]}
-                            style={{ marginBottom: 0 }}
+                {!semOutrosMembros && (
+                  <Form.List name="membrosFamilia">
+                    {(fields, { add, remove }) => (
+                      <>
+                        {fields.map(({ key, name, ...restField }, idx) => (
+                          <div
+                            key={key}
+                            style={{
+                              padding: 12,
+                              marginBottom: 10,
+                              background: '#FFFFFF',
+                              border: '1px solid #E2E6E2',
+                              borderRadius: 6,
+                            }}
                           >
-                            <Input placeholder="Nome Completo" />
-                          </Form.Item>
-                          <Form.Item {...restField} name={[name, 'dataNasc']} style={{ marginBottom: 0 }}>
-                            <Input placeholder="DD/MM/AAAA" />
-                          </Form.Item>
-                          <Form.Item {...restField} name={[name, 'parentesco']} style={{ marginBottom: 0 }}>
-                            <Input placeholder="Parentesco" />
-                          </Form.Item>
-                          <Form.Item {...restField} name={[name, 'profissao']} style={{ marginBottom: 0 }}>
-                            <Input placeholder="Profissão" />
-                          </Form.Item>
-                          <Form.Item {...restField} name={[name, 'renda']} style={{ marginBottom: 0 }}>
-                            <InputNumber
-                              prefix="R$"
-                              min={0}
-                              step={50}
-                              style={{ width: '100%' }}
-                              placeholder="0,00"
-                            />
-                          </Form.Item>
-                          <Button type="text" danger icon={<DeleteOutlined />} onClick={() => remove(name)} />
-                        </div>
-                      ))}
-                      <Button
-                        type="dashed"
-                        onClick={() => add({ nomeCompleto: '', dataNasc: '', parentesco: '', profissao: '', renda: 0 })}
-                        block
-                        icon={<PlusOutlined />}
-                      >
-                        Adicionar Membro da Família
-                      </Button>
-                    </>
-                  )}
-                </Form.List>
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                marginBottom: 8,
+                              }}
+                            >
+                              <Text strong style={{ fontSize: 12, color: '#1B5E3A' }}>
+                                Membro Familiar #{idx + 1}
+                              </Text>
+                              {fields.length > 1 && (
+                                <Button
+                                  type="text"
+                                  size="small"
+                                  danger
+                                  icon={<DeleteOutlined />}
+                                  onClick={() => remove(name)}
+                                >
+                                  Remover
+                                </Button>
+                              )}
+                            </div>
+                            <div
+                              style={{
+                                display: 'grid',
+                                gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                                gap: 10,
+                              }}
+                            >
+                              <Form.Item
+                                {...restField}
+                                label="Nome Completo"
+                                name={[name, 'nomeCompleto']}
+                                rules={[{ required: true, message: 'Informe o nome completo' }]}
+                                style={{ marginBottom: 0 }}
+                              >
+                                <Input placeholder="Nome completo do membro" />
+                              </Form.Item>
+                              <Form.Item
+                                {...restField}
+                                label="Data Nasc."
+                                name={[name, 'dataNasc']}
+                                style={{ marginBottom: 0 }}
+                              >
+                                <Input placeholder="DD/MM/AAAA" maxLength={10} />
+                              </Form.Item>
+                              <Form.Item
+                                {...restField}
+                                label="Parentesco"
+                                name={[name, 'parentesco']}
+                                rules={[{ required: true, message: 'Ex.: Mãe, Pai, Próprio' }]}
+                                style={{ marginBottom: 0 }}
+                              >
+                                <Input placeholder="Ex.: Próprio, Mãe, Pai" />
+                              </Form.Item>
+                              <Form.Item
+                                {...restField}
+                                label="Profissão / Ocupação"
+                                name={[name, 'profissao']}
+                                style={{ marginBottom: 0 }}
+                              >
+                                <Input placeholder="Ex.: Estudante, Autônomo" />
+                              </Form.Item>
+                              <Form.Item
+                                {...restField}
+                                label="Renda Mensal (R$)"
+                                name={[name, 'renda']}
+                                style={{ marginBottom: 0 }}
+                              >
+                                <InputNumber
+                                  prefix="R$"
+                                  min={0}
+                                  step={50}
+                                  style={{ width: '100%' }}
+                                  placeholder="0,00"
+                                />
+                              </Form.Item>
+                            </div>
+                          </div>
+                        ))}
+                        <Button
+                          type="dashed"
+                          onClick={() =>
+                            add({ nomeCompleto: '', dataNasc: '', parentesco: '', profissao: '', renda: 0 })
+                          }
+                          block
+                          icon={<PlusOutlined />}
+                        >
+                          Adicionar Membro da Família
+                        </Button>
+                      </>
+                    )}
+                  </Form.List>
+                )}
               </Card>
             )}
 

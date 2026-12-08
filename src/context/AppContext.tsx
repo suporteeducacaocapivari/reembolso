@@ -358,12 +358,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Atualizar cadastro do aluno (com await e retorno real do UUID do banco)
   const atualizarCadastroAluno = useCallback(
     async (dados: Partial<AlunoCadastro>): Promise<{ ok: boolean; error?: string }> => {
+      const agoraIso = new Date().toISOString();
       const atualizado: AlunoCadastro = {
         ...alunoAtual,
         ...dados,
         userId: alunoAtual.userId || (user?.role === 'ALUNO' ? user.id : undefined),
         status: 'EM_ANALISE',
-        dataAtualizacao: new Date().toISOString(),
+        dataAtualizacao: agoraIso,
+        dataEnvio: dados.dataEnvio || dados.assinaturaFacial?.dataHora || agoraIso,
         motivoPendencia: undefined,
       };
 
@@ -558,9 +560,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       faixa?: FaixaReembolso,
       motivo?: string
     ): Promise<{ ok: boolean; error?: string }> => {
-      const res = await julgarRecadastroDb(alunoId, status, faixa, motivo);
+      const res = await julgarRecadastroDb(alunoId, status, faixa, motivo, {
+        nome: user?.nome,
+        email: user?.email,
+      });
       if (!res.ok) return { ok: false, error: res.error };
 
+      const agoraIso = new Date().toISOString();
       const alunoAlvo = todosAlunos.find((a) => a.id === alunoId);
       setTodosAlunos((prev) =>
         prev.map((a) => {
@@ -571,7 +577,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             faixaReembolso: faixa || a.faixaReembolso,
             motivoPendencia:
               status === 'PENDENTE_CORRECAO' || status === 'REPROVADO' ? motivo : undefined,
-            dataAtualizacao: new Date().toISOString(),
+            dataAtualizacao: agoraIso,
+            ...(status === 'APROVADO'
+              ? {
+                  deferidoPorNome: user?.nome || 'Equipe SEMEC',
+                  deferidoPorEmail: user?.email,
+                  deferidoEm: agoraIso,
+                }
+              : {
+                  deferidoPorNome: undefined,
+                  deferidoPorEmail: undefined,
+                  deferidoEm: undefined,
+                }),
           };
         })
       );
@@ -596,7 +613,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       return { ok: true };
     },
-    [todosAlunos, registrarEventoAuditoria]
+    [todosAlunos, registrarEventoAuditoria, user?.nome, user?.email]
   );
 
   // Julgamento de protocolo mensal (Secretaria)

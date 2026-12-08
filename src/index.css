@@ -360,4 +360,28 @@ h1, h2, h3, h4, .ant-typography h1, .ant-typography h2, .ant-typography h3, .ant
     padding: 8px 10px !important;
     font-size: 13px !important;
   }
+
+  .ant-alert {
+    flex-wrap: wrap !important;
+    align-items: flex-start !important;
+    gap: 10px !important;
+  }
+
+  .ant-alert-content {
+    flex: 1 1 200px !important;
+    min-width: 0 !important;
+    word-break: normal !important;
+  }
+
+  .ant-alert-action {
+    margin-inline-start: 0 !important;
+    width: 100% !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+
+  .ant-alert-action > .ant-btn {
+    width: 100% !important;
+  }
 }
