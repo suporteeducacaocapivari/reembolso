@@ -176,7 +176,16 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({
 
   const handleQrDecoded = async (dados: DadosQrCodeFiscal) => {
     const idNovo = 'cup-' + Date.now();
-    const razao = dados.cnpjEmissor ? await consultarRazaoSocialPorCnpj(dados.cnpjEmissor) : '';
+    const [razao, uploadRes] = await Promise.all([
+      dados.empresaEmissora
+        ? Promise.resolve(dados.empresaEmissora)
+        : dados.cnpjEmissor
+        ? consultarRazaoSocialPorCnpj(dados.cnpjEmissor)
+        : Promise.resolve(''),
+      dados.fotoFile
+        ? uploadDocumentoTransporte(dados.fotoFile, 'cupons', alunoAtual.cpf || alunoAtual.id)
+        : Promise.resolve({ ok: false, url: undefined as string | undefined }),
+    ]);
 
     const novoCupom: CupomFiscalItem = {
       id: idNovo,
@@ -187,6 +196,12 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({
       numero: dados.numeroDocumento,
       cnpjEmissor: dados.cnpjEmissor,
       valor: dados.valorTotal || 0,
+      ...(uploadRes.ok && uploadRes.url
+        ? {
+            comprovanteFotoUrl: uploadRes.url,
+            comprovanteNome: dados.fotoFile?.name || 'cupom-qrcode.jpg',
+          }
+        : {}),
       confianca: 'ALTA',
     };
 

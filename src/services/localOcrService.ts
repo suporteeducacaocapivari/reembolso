@@ -417,15 +417,16 @@ export function parseTextoOcrFiscal(texto: string, anoMesQr?: string) {
     dataIso = recentes.length > 0 ? recentes[recentes.length - 1] : todasDatas[todasDatas.length - 1];
   }
 
-  // 3. Valor Monetário (suporta acentos de OCR como "Valor a Págár", descontos de estudante e linha DINHEIRO/PIX/DÉBITO)
+  // 3. Valor Monetário (suporta quebra de linha entre rótulo e valor, acentos OCR e linha de pagamento)
   let valorExtraido: number | null = null;
   const regexPrioritarios = [
+    /val[o0u]r\s*(?:a\s*p[aáàãâ]g[aáàãâ]r|pago)[\s\S]{0,45}?r?\$?\s*(\d{1,5}[.,:]\d{2})/i,
     /val[o0u]r\s*a\s*p[aáàãâ]g[aáàãâ]r[^\d\n]{0,90}(\d{1,5}[.,:]\d{2})/i,
-    /(?:dinheiro|pix|d[eé]b[il1]to|cr[eé]d[il1]to|cart[aã]o)[^\d\n]{0,90}(\d{1,5}[.,:]\d{2})/i,
-    /val[o0u]r\s*p[aáàãâ]go[^\d\n]{0,90}(\d{1,5}[.,:]\d{2})/i,
-    /val[o0u]r\s*[t1i[][o0e][t1i][aá]l[^\d\n]{0,90}(\d{1,5}[.,:]\d{2})/i,
-    /tar[il1]fa[^\d\n]{0,90}(\d{1,5}[.,:]\d{2})/i,
-    /total\s*(?:r\$)?[^\d\n]{0,60}(\d{1,5}[.,:]\d{2})/i,
+    /(?:dinheiro|pix|d[eé]b[il1]to|cr[eé]d[il1]to|cart[aã]o)[\s\S]{0,60}?r?\$?\s*(\d{1,5}[.,:]\d{2})/i,
+    /val[o0u]r\s*[t1i[][o0e][t1i][aá]l[\s\S]{0,50}?r?\$?\s*(\d{1,5}[.,:]\d{2})/i,
+    /vl\.?\s*total[\s\S]{0,35}?r?\$?\s*(\d{1,5}[.,:]\d{2})/i,
+    /tar[il1]fa[\s\S]{0,45}?r?\$?\s*(\d{1,5}[.,:]\d{2})/i,
+    /total\s*(?:r\$)?[\s\S]{0,45}?(\d{1,5}[.,:]\d{2})/i,
   ];
 
   for (const rx of regexPrioritarios) {
@@ -436,6 +437,22 @@ export function parseTextoOcrFiscal(texto: string, anoMesQr?: string) {
         valorExtraido = val;
         break;
       }
+    }
+  }
+
+  // Fallback final: maior valor explícito com prefixo "R$" em faixa plausível de transporte
+  if (!valorExtraido) {
+    const valoresRs: number[] = [];
+    const rxRs = /r\$\s*(\d{1,4}(?:\.\d{3})*,\d{2}|\d{1,4}\.\d{2})/gi;
+    let mRs: RegExpExecArray | null;
+    while ((mRs = rxRs.exec(limpo)) !== null) {
+      const val = parseValorMonetario(mRs[1]);
+      if (val !== null && val >= 0.5 && val <= 5000) {
+        valoresRs.push(val);
+      }
+    }
+    if (valoresRs.length > 0) {
+      valorExtraido = Math.max(...valoresRs);
     }
   }
 

@@ -7,6 +7,8 @@
  * - Chave de acesso pura de 44 dígitos
  */
 
+import { supabase, isSupabaseConfigured } from './supabaseClient';
+
 export interface DadosQrCodeFiscal {
   chaveAcesso: string;
   modelo: 'NF-e' | 'NFC-e' | 'SAT-CF-e' | 'BP-e' | 'DOC';
@@ -16,6 +18,9 @@ export interface DadosQrCodeFiscal {
   anoMes: string; // YYYY-MM
   dataEmissao?: string; // YYYY-MM-DD (quando presente no SAT ou URL)
   valorTotal?: number; // quando presente no SAT ou URL vNF=
+  origemValor?: 'QR_CODE' | 'SEFAZ' | 'OCR' | 'MANUAL';
+  empresaEmissora?: string;
+  fotoFile?: File;
   urlVerificacao: string; // Link oficial para verificar autenticidade na SEFAZ
   rawText: string;
 }
@@ -220,25 +225,39 @@ export function decodificarQrCodeFiscal(textoQr: string): DadosQrCodeFiscal | nu
   let dataEmissao: string | undefined;
   let valorTotal: number | undefined;
 
-  // 2. Caso seja SAT-CF-e (formato: CHAVE44|YYYYMMDDHHMMSS|VALOR|...)
+  // 2. Caso seja SAT-CF-e (CHAVE44|YYYYMMDDHHMMSS|VALOR|...) ou NFC-e v2 offline (?p=CHAVE44|2|1|DD|VALOR|...)
   if (limpo.includes('|')) {
-    const partes = limpo.split('|');
-    // Parte 1 costuma ser data YYYYMMDDHHMMSS no SAT
+    const partes = limpo.split('|').map((p) => p.trim());
+    // SAT-CF-e: parte 1 = YYYYMMDDHHMMSS (8-14 dígitos) e parte 2 = valor
     if (partes[1] && /^\d{8,14}$/.test(partes[1])) {
       const dt = partes[1];
       dataEmissao = `${dt.slice(0, 4)}-${dt.slice(4, 6)}-${dt.slice(6, 8)}`;
+      if (partes[2] && /^\d+([.,]\d{1,2})?$/.test(partes[2])) {
+        const val = parseFloat(partes[2].replace(',', '.'));
+        if (!isNaN(val) && val > 0) valorTotal = val;
+      }
     }
-    // Parte 2 costuma ser valor decimal no SAT (ex: 12.50)
-    if (partes[2] && /^\d+(\.\d{1,2})?$/.test(partes[2])) {
-      const val = parseFloat(partes[2]);
+
+    // NFC-e v2 em contingência offline: p=CHAVE44|2|tpAmb|dia|vNF|digVal|cIdToken|cHashQRCode
+    if (
+      !valorTotal &&
+      partes.length >= 6 &&
+      /^\d{1,2}$/.test(partes[3] || '') &&
+      /^\d+([.,]\d{1,2})?$/.test(partes[4] || '')
+    ) {
+      const val = parseFloat(partes[4].replace(',', '.'));
       if (!isNaN(val) && val > 0) valorTotal = val;
+      const diaNum = Number(partes[3]);
+      if (!dataEmissao && diaNum >= 1 && diaNum <= 31) {
+        dataEmissao = `${anoMes}-${String(diaNum).padStart(2, '0')}`;
+      }
     }
   }
 
-  // 3. Caso seja URL NFC-e v1 com parâmetro vNF=
-  const matchValorUrl = limpo.match(/[?&]vNF=(\d+(?:\.\d{1,2})?)/i);
+  // 3. Caso seja URL NFC-e v1 ou outro modelo com parâmetros de valor (vNF=, vTot=, vPag=, valor=)
+  const matchValorUrl = limpo.match(/[?&](?:vNF|vTot|vPag|valor)=(\d+(?:[.,]\d{1,2})?)/i);
   if (!valorTotal && matchValorUrl) {
-    const val = parseFloat(matchValorUrl[1]);
+    const val = parseFloat(matchValorUrl[1].replace(',', '.'));
     if (!isNaN(val) && val > 0) valorTotal = val;
   }
 
@@ -251,7 +270,52 @@ export function decodificarQrCodeFiscal(textoQr: string): DadosQrCodeFiscal | nu
     anoMes,
     dataEmissao,
     valorTotal,
+    origemValor: valorTotal ? 'QR_CODE' : undefined,
     urlVerificacao: gerarUrlConsultaSefaz(chave, limpo),
     rawText: limpo,
   };
+}
+
+/**
+ * Consulta o portal público da SEFAZ via Edge Function para obter o valor total quando o QR Code
+ * traz apenas a URL de consulta (caso comum de BP-e e NFC-e v2 online). Nunca lança erro.
+ */
+export async function consultarValorSefazPorQr(
+  urlQr: string
+): Promise<{ valorTotal?: number; dataEmissao?: string; empresaEmissora?: string } | null> {
+  if (!isSupabaseConfigured || !supabase || !/^https?:\/\//i.test(urlQr)) {
+    return null;
+  }
+
+  try {
+    const invokePromise = supabase.functions.invoke('consultar-sefaz-qr', {
+      body: { url: urlQr },
+    });
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('SEFAZ_TIMEOUT')), 4500)
+    );
+
+    const { data, error } = (await Promise.race([invokePromise, timeoutPromise])) as {
+      data?: {
+        ok?: boolean;
+        valor_total?: number;
+        data_emissao?: string;
+        empresa_emissora?: string;
+      } | null;
+      error?: unknown;
+    };
+
+    if (error || !data || !data.ok) return null;
+    const valorNum = Number(data.valor_total);
+    const temValor = Number.isFinite(valorNum) && valorNum > 0;
+    if (!temValor && !data.data_emissao && !data.empresa_emissora) return null;
+
+    return {
+      valorTotal: temValor ? valorNum : undefined,
+      dataEmissao: data.data_emissao || undefined,
+      empresaEmissora: data.empresa_emissora || undefined,
+    };
+  } catch {
+    return null;
+  }
 }
