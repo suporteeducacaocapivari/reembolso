@@ -762,3 +762,97 @@ export async function confirmarEmailUsuarioAdminDb(
     emailConfirmedAt: data?.email_confirmed_at || new Date().toISOString(),
   };
 }
+
+export async function criarUsuarioAdminDb(params: {
+  nome: string;
+  email: string;
+  senha: string;
+  cpf?: string;
+  role: 'ALUNO' | 'ADMIN' | 'DEV';
+  motivo: string;
+}): Promise<{
+  ok: boolean;
+  id?: string;
+  email?: string;
+  error?: string;
+}> {
+  if (!supabase) {
+    return {
+      ok: false,
+      error: 'Operação indisponível sem conexão ativa com o Supabase.',
+    };
+  }
+
+  const { data, error } = await supabase.rpc('admin_criar_usuario', {
+    p_email: params.email.trim().toLowerCase(),
+    p_senha: params.senha,
+    p_nome: params.nome.trim(),
+    p_cpf: params.cpf?.trim() || null,
+    p_role: params.role,
+    p_motivo: params.motivo.trim(),
+  });
+
+  if (error) {
+    const msg = error.message || '';
+    if (
+      error.code === 'PGRST202' ||
+      error.code === '42883' ||
+      msg.toLowerCase().includes('admin_criar_usuario')
+    ) {
+      return {
+        ok: false,
+        error:
+          'Função RPC não encontrada no banco. Execute o script supabase/migrations_gerenciar_usuarios_crud.sql no SQL Editor do Supabase.',
+      };
+    }
+    return { ok: false, error: msg || 'Erro ao criar usuário no servidor.' };
+  }
+
+  return {
+    ok: true,
+    id: data?.id,
+    email: data?.email,
+  };
+}
+
+export async function removerUsuarioAdminDb(
+  targetUserId: string,
+  motivo: string
+): Promise<{
+  ok: boolean;
+  removedEmail?: string;
+  error?: string;
+}> {
+  if (!supabase) {
+    return {
+      ok: false,
+      error: 'Operação indisponível sem conexão ativa com o Supabase.',
+    };
+  }
+
+  const { data, error } = await supabase.rpc('admin_remover_usuario', {
+    p_target_user_id: targetUserId,
+    p_motivo: motivo.trim(),
+  });
+
+  if (error) {
+    const msg = error.message || '';
+    if (
+      error.code === 'PGRST202' ||
+      error.code === '42883' ||
+      msg.toLowerCase().includes('admin_remover_usuario')
+    ) {
+      return {
+        ok: false,
+        error:
+          'Função RPC não encontrada no banco. Execute o script supabase/migrations_gerenciar_usuarios_crud.sql no SQL Editor do Supabase.',
+      };
+    }
+    return { ok: false, error: msg || 'Erro ao remover usuário no servidor.' };
+  }
+
+  return {
+    ok: true,
+    removedEmail: data?.removed_email,
+  };
+}

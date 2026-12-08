@@ -446,7 +446,7 @@ export const RecadastroFase1: React.FC = () => {
           showIcon
           icon={<CheckCircleOutlined style={{ fontSize: 24, color: '#1B5E3A' }} />}
           message="Cadastro / Recadastro Deferido neste Período"
-          description={`Seu requerimento já foi homologado pela SEMEC Capivari na faixa ${alunoAtual.faixaReembolso}. Após o deferimento, não é possível reenviar ou alterar os dados cadastrais; um novo envio será liberado automaticamente apenas quando a SEMEC abrir o próximo período semestral de recadastramento.`}
+          description={`Seu requerimento já foi homologado pela SEMEC Capivari na faixa ${alunoAtual.faixaReembolso}. Após o deferimento, não é possível alterar diretamente; um novo envio será liberado automaticamente no próximo período semestral. Caso precise corrigir algum dado já deferido, solicite à SEMEC a reabertura do seu cadastro/recadastro.`}
           style={{ borderRadius: 6, padding: 20, border: '1px solid #C8E6C9', background: '#E8F5E9' }}
           action={
             <Button
@@ -462,6 +462,48 @@ export const RecadastroFase1: React.FC = () => {
         />
       ) : (
         <>
+          {alunoAtual.status === 'PENDENTE_CORRECAO' && (
+            <Alert
+              type="warning"
+              showIcon
+              message="Cadastro / Recadastro Liberado para Edição e Reenvio"
+              description={
+                <span>
+                  A equipe da SEMEC liberou seu requerimento para correção e reenvio.
+                  {alunoAtual.motivoPendencia ? (
+                    <>
+                      {' '}
+                      <strong>Motivo / Orientação:</strong> {alunoAtual.motivoPendencia}
+                    </>
+                  ) : null}{' '}
+                  Revise as etapas abaixo e submeta novamente com sua assinatura facial.
+                </span>
+              }
+              style={{ marginBottom: 20, borderRadius: 6 }}
+            />
+          )}
+
+          {alunoAtual.status === 'REPROVADO' && (
+            <Alert
+              type="error"
+              showIcon
+              message="Cadastro / Recadastro Indeferido pela SEMEC"
+              description={
+                <span>
+                  {alunoAtual.motivoPendencia ? (
+                    <>
+                      <strong>Motivo técnico:</strong> {alunoAtual.motivoPendencia}.{' '}
+                    </>
+                  ) : null}
+                  {janelaRecadastro.aberta
+                    ? 'Como o prazo de cadastro/recadastro ainda está aberto, você pode corrigir suas informações ou documentos abaixo e reenviar para nova análise da SEMEC.'
+                    : 'O prazo vigente já foi encerrado. Aguarde a abertura do próximo período ou contate a SEMEC.'}
+                </span>
+              }
+              style={{ marginBottom: 20, borderRadius: 6 }}
+            />
+          )}
+
           <Steps
             current={currentStep}
             responsive

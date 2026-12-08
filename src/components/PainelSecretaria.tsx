@@ -25,6 +25,7 @@ import {
   Popconfirm,
   Switch,
   InputNumber,
+  Tooltip,
 } from 'antd';
 import {
   DashboardOutlined,
@@ -49,6 +50,7 @@ import {
   WhatsAppOutlined,
   HistoryOutlined,
   TeamOutlined,
+  UnlockOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useApp } from '../context/AppContext';
@@ -108,6 +110,17 @@ const MENU_PARA_HASH: Record<MenuSecretaria, string> = {
   auditoria: '#/secretaria/auditoria',
 };
 
+const TITULO_MENU: Record<MenuSecretaria, string> = {
+  dashboard: 'Painel Geral',
+  recadastros: 'Cadastros / Recadastros',
+  validacao: 'Prestações Mensais',
+  financeiro: 'Remessa Bancária',
+  empresas: 'Empresas (ARTESP)',
+  prazos: 'Calendário & Prazos',
+  usuarios: 'Gerenciar Usuários',
+  auditoria: 'Auditoria',
+};
+
 const { Content, Sider } = Layout;
 const { Title, Text } = Typography;
 const { TextArea } = Input;
@@ -145,6 +158,12 @@ export const PainelSecretaria: React.FC = () => {
   const [alunoEmAnalise, setAlunoEmAnalise] = useState<AlunoCadastro | null>(null);
   const [faixaDefinida, setFaixaDefinida] = useState<FaixaReembolso>('75%');
   const [justificativaRecadastro, setJustificativaRecadastro] = useState('');
+
+  const [alunoParaReabrir, setAlunoParaReabrir] = useState<AlunoCadastro | null>(null);
+  const [motivoReabertura, setMotivoReabertura] = useState('');
+  const [reabrindoCadastro, setReabrindoCadastro] = useState(false);
+
+  const [siderCollapsed, setSiderCollapsed] = useState(false);
 
   const [drawerProtocoloOpen, setDrawerProtocoloOpen] = useState(false);
   const [protocoloEmAnalise, setProtocoloEmAnalise] = useState<ProtocoloMensal | null>(null);
@@ -329,6 +348,45 @@ export const PainelSecretaria: React.FC = () => {
     }
   };
 
+  const abrirModalReabertura = (aluno: AlunoCadastro) => {
+    setAlunoParaReabrir(aluno);
+    setMotivoReabertura(
+      aluno.status === 'REPROVADO'
+        ? 'Reaberto pela SEMEC para correção e reenvio dentro do prazo.'
+        : 'Reaberto pela SEMEC para atualização de dados/documentos após deferimento.'
+    );
+  };
+
+  const handleConfirmarReabertura = async () => {
+    if (!alunoParaReabrir) return;
+    if (motivoReabertura.trim().length < 5) {
+      message.error('Informe o motivo da reabertura (mínimo 5 caracteres) para registro na auditoria.');
+      return;
+    }
+
+    setReabrindoCadastro(true);
+    try {
+      const res = await julgarRecadastro(
+        alunoParaReabrir.id,
+        'PENDENTE_CORRECAO',
+        alunoParaReabrir.faixaReembolso,
+        motivoReabertura.trim()
+      );
+      if (!res.ok) {
+        message.error(res.error || 'Não foi possível reabrir o cadastro para edição.');
+        return;
+      }
+      message.success(
+        `Cadastro/recadastro de ${alunoParaReabrir.nome} reaberto para edição e reenvio pelo estudante!`
+      );
+      setAlunoParaReabrir(null);
+      setMotivoReabertura('');
+      setDrawerRecadastroOpen(false);
+    } finally {
+      setReabrindoCadastro(false);
+    }
+  };
+
   const abrirAnaliseProtocolo = (protocolo: ProtocoloMensal) => {
     setProtocoloEmAnalise(protocolo);
     setJustificativaProtocolo(protocolo.motivoPendencia || '');
@@ -424,7 +482,20 @@ export const PainelSecretaria: React.FC = () => {
       key: 'aluno',
       render: (_: unknown, r: AlunoCadastro) => (
         <div>
-          <div style={{ fontWeight: 600, color: '#1F2421' }}>{r.nome}</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <span style={{ fontWeight: 600, color: '#1F2421' }}>{r.nome}</span>
+            <Tag
+              style={{
+                fontSize: 11,
+                margin: 0,
+                background: r.tipoSolicitacao === 'CADASTRO' ? '#EEF5FB' : '#F4F6F4',
+                color: r.tipoSolicitacao === 'CADASTRO' ? '#1E4E79' : '#49524D',
+                borderColor: '#DCE2DE',
+              }}
+            >
+              {r.tipoSolicitacao === 'CADASTRO' ? 'Cadastro' : 'Recadastro'}
+            </Tag>
+          </div>
           <Text type="secondary" style={{ fontSize: 12 }}>
             CPF: {r.cpf} • {r.instituicao}
           </Text>
@@ -475,8 +546,9 @@ export const PainelSecretaria: React.FC = () => {
             : ' Entramos em contato sobre o seu cadastro no Transporte Escolar.'
         }`;
         const linkWpp = gerarLinkWhatsApp(r.telefone, msgWpp);
+        const podeReabrir = r.status === 'APROVADO' || r.status === 'REPROVADO';
         return (
-          <Space size={6}>
+          <Space size={6} wrap>
             {linkWpp && (
               <Button
                 size="small"
@@ -494,6 +566,18 @@ export const PainelSecretaria: React.FC = () => {
               >
                 WhatsApp
               </Button>
+            )}
+            {podeReabrir && (
+              <Tooltip title="Liberar edição para o estudante corrigir/atualizar dados e reenviar">
+                <Button
+                  size="small"
+                  icon={<UnlockOutlined />}
+                  style={{ borderColor: '#C99B53', color: '#8C6214', borderRadius: 4 }}
+                  onClick={() => abrirModalReabertura(r)}
+                >
+                  Reabrir Edição
+                </Button>
+              </Tooltip>
             )}
             <Button
               type="default"
@@ -610,11 +694,15 @@ export const PainelSecretaria: React.FC = () => {
       {/* SIDER LATERAL RESPONSIVO */}
       <Sider
         width={250}
+        collapsible
+        collapsed={siderCollapsed}
+        onCollapse={(collapsed) => setSiderCollapsed(collapsed)}
+        trigger={null}
         breakpoint="lg"
         collapsedWidth={0}
         style={{
           background: '#14452B',
-          borderRight: '1px solid #0E331F',
+          borderRight: siderCollapsed ? 0 : '1px solid #0E331F',
         }}
       >
         <div style={{ padding: '24px 20px 20px', borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
@@ -639,6 +727,9 @@ export const PainelSecretaria: React.FC = () => {
           selectedKeys={[menuSelecionado]}
           onClick={({ key }) => {
             navegarParaMenu(key as MenuSecretaria);
+            if (typeof window !== 'undefined' && window.innerWidth < 992) {
+              setSiderCollapsed(true);
+            }
           }}
           style={{
             background: 'transparent',
@@ -658,7 +749,7 @@ export const PainelSecretaria: React.FC = () => {
               icon: <SolutionOutlined style={{ fontSize: 16 }} />,
               label: (
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-                  <span>Recadastros</span>
+                  <span>Cadastros / Recadastros</span>
                   {recadastrosPendentes > 0 && (
                     <Tag style={{ background: '#C99B53', color: '#1F2421', border: 0, fontSize: 11, fontWeight: 700 }}>
                       {recadastrosPendentes}
@@ -699,7 +790,7 @@ export const PainelSecretaria: React.FC = () => {
             {
               key: 'usuarios',
               icon: <TeamOutlined style={{ fontSize: 16 }} />,
-              label: 'Usuários Cadastrados',
+              label: 'Gerenciar Usuários',
             },
             {
               key: 'auditoria',
@@ -712,6 +803,34 @@ export const PainelSecretaria: React.FC = () => {
 
       {/* CONTEÚDO */}
       <Content className="semec-secretaria-content">
+        <div className="semec-sider-topbar">
+          <Tooltip title={siderCollapsed ? 'Mostrar menu lateral' : 'Ocultar menu lateral'}>
+            <button
+              type="button"
+              className="semec-sider-toggle-btn"
+              onClick={() => setSiderCollapsed((prev) => !prev)}
+              aria-label={siderCollapsed ? 'Mostrar menu lateral' : 'Ocultar menu lateral'}
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3" y="4" width="18" height="16" rx="3" />
+                <line x1="9" y1="4" x2="9" y2="20" />
+              </svg>
+            </button>
+          </Tooltip>
+          <Text strong style={{ color: '#49524D', fontSize: 13 }}>
+            {TITULO_MENU[menuSelecionado]}
+          </Text>
+        </div>
         {/* ================= ABA 1: DASHBOARD ================= */}
         {menuSelecionado === 'dashboard' && (
           <div>
@@ -736,7 +855,7 @@ export const PainelSecretaria: React.FC = () => {
 
               <Card className="semec-card semec-card-accent-gold">
                 <Statistic
-                  title={<span style={{ color: '#59615C', fontSize: 13 }}>Recadastros a Homologar</span>}
+                  title={<span style={{ color: '#59615C', fontSize: 13 }}>Cadastros / Recadastros a Homologar</span>}
                   value={recadastrosPendentes}
                   valueStyle={{ color: recadastrosPendentes > 0 ? '#C99B53' : '#1B5E3A', fontWeight: 700 }}
                   prefix={<SolutionOutlined />}
@@ -779,7 +898,7 @@ export const PainelSecretaria: React.FC = () => {
                   style={{ background: '#1B5E3A', borderColor: '#1B5E3A', borderRadius: 6 }}
                   onClick={() => navegarParaMenu('recadastros')}
                 >
-                  Conferir Fila de Recadastros ({recadastrosPendentes})
+                  Conferir Cadastros / Recadastros ({recadastrosPendentes})
                 </Button>
                 <Button
                   icon={<AuditOutlined />}
@@ -824,10 +943,10 @@ export const PainelSecretaria: React.FC = () => {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
               <div>
                 <Title level={3} style={{ margin: 0, color: '#1F2421' }}>
-                  Fila de Recadastros Semestrais
+                  Fila de Cadastros e Recadastros Semestrais
                 </Title>
                 <Text type="secondary" style={{ fontSize: 13 }}>
-                  Conferência de documentação acadêmica e fixação da faixa regulamentar (75% ou 100%).
+                  Conferência de novos cadastros e recadastros semestrais, fixação da faixa regulamentar (75% ou 100%) e reabertura para edição.
                 </Text>
               </div>
 
@@ -842,6 +961,9 @@ export const PainelSecretaria: React.FC = () => {
                 <Radio.Button value="EM_ANALISE">Em Análise ({recadastrosPendentes})</Radio.Button>
                 <Radio.Button value="APROVADO">Deferidos ({alunosAtivos.length})</Radio.Button>
                 <Radio.Button value="PENDENTE_CORRECAO">Com Pendência</Radio.Button>
+                <Radio.Button value="REPROVADO">
+                  Indeferidos ({todosAlunos.filter((a) => a.status === 'REPROVADO').length})
+                </Radio.Button>
               </Radio.Group>
             </div>
 
@@ -1564,10 +1686,10 @@ export const PainelSecretaria: React.FC = () => {
                   options={[
                     { value: 'TODOS', label: 'Todos os Módulos' },
                     { value: 'PRAZOS', label: 'Calendário & Prazos' },
-                    { value: 'RECADASTRO', label: 'Recadastros' },
+                    { value: 'RECADASTRO', label: 'Cadastros / Recadastros' },
                     { value: 'PRESTACAO', label: 'Prestações Mensais' },
                     { value: 'EMPRESAS', label: 'Empresas (ARTESP)' },
-                    { value: 'USUARIOS', label: 'Usuários & Credenciais' },
+                    { value: 'USUARIOS', label: 'Gerenciar Usuários' },
                   ]}
                 />
                 <Tag color="default" style={{ padding: '4px 10px', fontSize: 12 }}>
@@ -1768,7 +1890,7 @@ export const PainelSecretaria: React.FC = () => {
         title={
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingRight: 16, flexWrap: 'wrap', gap: 8 }}>
             <span style={{ fontFamily: "'Merriweather', serif", fontWeight: 700 }}>
-              Auditoria de Recadastro: {alunoEmAnalise?.nome || ''}
+              Auditoria de Cadastro / Recadastro: {alunoEmAnalise?.nome || ''}
             </span>
             {alunoEmAnalise && (
               <Button
@@ -1832,7 +1954,7 @@ export const PainelSecretaria: React.FC = () => {
                 onClick={() => void handleSalvarRecadastro('APROVADO')}
                 icon={<CheckCircleOutlined />}
               >
-                Deferir Recadastro
+                Deferir Cadastro / Recadastro
               </Button>
             </Space>
           </div>
@@ -1840,6 +1962,34 @@ export const PainelSecretaria: React.FC = () => {
       >
         {alunoEmAnalise && (
           <div>
+            {(alunoEmAnalise.status === 'APROVADO' || alunoEmAnalise.status === 'REPROVADO') && (
+              <Alert
+                type={alunoEmAnalise.status === 'APROVADO' ? 'success' : 'warning'}
+                showIcon
+                message={
+                  alunoEmAnalise.status === 'APROVADO'
+                    ? 'Cadastro / Recadastro já deferido'
+                    : 'Cadastro / Recadastro indeferido'
+                }
+                description={
+                  alunoEmAnalise.status === 'APROVADO'
+                    ? 'Precisa liberar alteração de dados para este estudante após o deferimento? Reabra a edição abaixo.'
+                    : 'O estudante também pode reenviar enquanto o prazo semestral estiver aberto, ou você pode reabrir diretamente para correção.'
+                }
+                action={
+                  <Button
+                    size="small"
+                    icon={<UnlockOutlined />}
+                    style={{ borderColor: '#C99B53', color: '#8C6214', fontWeight: 600 }}
+                    onClick={() => abrirModalReabertura(alunoEmAnalise)}
+                  >
+                    Reabrir para Edição do Estudante
+                  </Button>
+                }
+                style={{ marginBottom: 14, borderRadius: 6 }}
+              />
+            )}
+
             <div style={{ marginBottom: 16 }}>
               <Text strong style={{ color: '#1F2421' }}>Instituição de Ensino & Curso:</Text>
               <div>{alunoEmAnalise.instituicao} — {alunoEmAnalise.curso} ({alunoEmAnalise.cidadeInstituicao})</div>
@@ -2392,6 +2542,61 @@ export const PainelSecretaria: React.FC = () => {
           </div>
         )}
       </Drawer>
+
+      {/* ================= MODAL: REABRIR CADASTRO / RECADASTRO PARA EDIÇÃO ================= */}
+      <Modal
+        open={Boolean(alunoParaReabrir)}
+        onCancel={() => {
+          if (!reabrindoCadastro) setAlunoParaReabrir(null);
+        }}
+        footer={null}
+        width={500}
+        destroyOnHidden
+        title={
+          <span style={{ fontFamily: "'Merriweather', serif", fontWeight: 700, color: '#1F2421' }}>
+            Reabrir Cadastro / Recadastro para Edição
+          </span>
+        }
+      >
+        {alunoParaReabrir && (
+          <div>
+            <Alert
+              type="info"
+              showIcon
+              message={`Liberar edição para ${alunoParaReabrir.nome}?`}
+              description="O status retornará para 'Com Pendência (PENDENTE_CORRECAO)', destravando o formulário do estudante mesmo após deferimento ou indeferimento, com registro na Auditoria."
+              style={{ marginBottom: 14, borderRadius: 6 }}
+            />
+
+            <div style={{ marginBottom: 14 }}>
+              <Text strong style={{ display: 'block', marginBottom: 6, color: '#1F2421' }}>
+                Motivo / Orientação para o Estudante e Auditoria (obrigatório):
+              </Text>
+              <TextArea
+                rows={3}
+                value={motivoReabertura}
+                onChange={(e) => setMotivoReabertura(e.target.value)}
+                placeholder="Ex: Estudante informou mudança de curso/endereço ou correção de documento anexado."
+              />
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <Button disabled={reabrindoCadastro} onClick={() => setAlunoParaReabrir(null)}>
+                Cancelar
+              </Button>
+              <Button
+                type="primary"
+                loading={reabrindoCadastro}
+                icon={<UnlockOutlined />}
+                style={{ background: '#1B5E3A', borderColor: '#1B5E3A', fontWeight: 600 }}
+                onClick={() => void handleConfirmarReabertura()}
+              >
+                Confirmar Reabertura
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </Layout>
   );
 };

@@ -593,14 +593,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         })
       );
 
+      const ehReabertura =
+        status === 'PENDENTE_CORRECAO' &&
+        (alunoAlvo?.status === 'APROVADO' || alunoAlvo?.status === 'REPROVADO');
+
       const acaoRecadastro =
         status === 'APROVADO'
-          ? 'Deferido Recadastro'
+          ? 'Deferido Cadastro/Recadastro'
+          : ehReabertura
+          ? 'Reaberto Cadastro/Recadastro para Edição'
           : status === 'PENDENTE_CORRECAO'
-          ? 'Sinalizada Pendência no Recadastro'
+          ? 'Sinalizada Pendência no Cadastro/Recadastro'
           : status === 'REPROVADO'
-          ? 'Indeferido Recadastro'
-          : 'Alterado Status do Recadastro';
+          ? 'Indeferido Cadastro/Recadastro'
+          : 'Alterado Status do Cadastro/Recadastro';
       const alvoRecadastro = alunoAlvo
         ? `${alunoAlvo.nome} (CPF: ${alunoAlvo.cpf || 'N/I'})`
         : alunoId;

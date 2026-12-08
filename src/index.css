@@ -161,8 +161,38 @@ h1, h2, h3, h4, .ant-typography h1, .ant-typography h2, .ant-typography h3, .ant
 }
 
 .semec-secretaria-content {
-  padding: 24px 28px;
+  padding: 20px 28px 28px;
   overflow-x: auto;
+}
+
+.semec-sider-topbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #E6E0D4;
+}
+
+.semec-sider-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid #D9DFDC;
+  background: #FFFFFF;
+  color: #475569;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  flex-shrink: 0;
+}
+
+.semec-sider-toggle-btn:hover {
+  border-color: #1B5E3A;
+  color: #1B5E3A;
+  background: #F3F8F5;
 }
 
 .semec-phase-switcher {

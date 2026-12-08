@@ -20,8 +20,10 @@ import {
 import {
   CheckCircleOutlined,
   CopyOutlined,
+  DeleteOutlined,
   EditOutlined,
   HistoryOutlined,
+  IdcardOutlined,
   KeyOutlined,
   LockOutlined,
   MailOutlined,
@@ -29,6 +31,7 @@ import {
   SafetyCertificateOutlined,
   SearchOutlined,
   TeamOutlined,
+  UserAddOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -38,7 +41,10 @@ import {
   atualizarCredenciaisUsuarioAdminDb,
   carregarUsuariosCadastradosDb,
   confirmarEmailUsuarioAdminDb,
+  criarUsuarioAdminDb,
+  removerUsuarioAdminDb,
 } from '../services/databaseService';
+import { formatarCpf, validarCpf } from '../utils/validators';
 import type { UsuarioCadastradoAdmin } from '../types';
 
 const { Title, Text } = Typography;
@@ -77,6 +83,17 @@ export const GestaoUsuariosSecretaria: React.FC<Props> = ({ onVerAuditoriaUsuari
   const [erroEdicao, setErroEdicao] = useState<string | null>(null);
   const [senhaGeradaRecente, setSenhaGeradaRecente] = useState<string | null>(null);
   const [formEdicao] = Form.useForm();
+
+  const [modalNovoOpen, setModalNovoOpen] = useState(false);
+  const [criandoUsuario, setCriandoUsuario] = useState(false);
+  const [erroNovo, setErroNovo] = useState<string | null>(null);
+  const [senhaGeradaNovo, setSenhaGeradaNovo] = useState<string | null>(null);
+  const [formNovo] = Form.useForm();
+
+  const [usuarioRemovendo, setUsuarioRemovendo] = useState<UsuarioCadastradoAdmin | null>(null);
+  const [motivoRemocao, setMotivoRemocao] = useState('');
+  const [removendoUsuario, setRemovendoUsuario] = useState(false);
+  const [erroRemocao, setErroRemocao] = useState<string | null>(null);
 
   useEffect(() => {
     let ativo = true;
@@ -241,6 +258,92 @@ export const GestaoUsuariosSecretaria: React.FC<Props> = ({ onVerAuditoriaUsuari
     }
   };
 
+  const abrirModalNovoUsuario = () => {
+    setErroNovo(null);
+    setSenhaGeradaNovo(null);
+    formNovo.resetFields();
+    formNovo.setFieldsValue({ role: 'ALUNO' });
+    setModalNovoOpen(true);
+  };
+
+  const handleGerarSenhaNovo = () => {
+    const temp = gerarSenhaTemporaria(10);
+    formNovo.setFieldsValue({
+      senha: temp,
+      confirmarSenha: temp,
+    });
+    setSenhaGeradaNovo(temp);
+  };
+
+  const handleCriarUsuario = async (values: {
+    nome: string;
+    email: string;
+    cpf?: string;
+    role: 'ALUNO' | 'ADMIN' | 'DEV';
+    senha: string;
+    confirmarSenha: string;
+    motivo: string;
+  }) => {
+    if (values.senha !== values.confirmarSenha) {
+      setErroNovo('A confirmação de senha não coincide.');
+      return;
+    }
+    setErroNovo(null);
+    setCriandoUsuario(true);
+    try {
+      const res = await criarUsuarioAdminDb({
+        nome: values.nome,
+        email: values.email,
+        cpf: values.cpf,
+        role: values.role,
+        senha: values.senha,
+        motivo: values.motivo,
+      });
+      if (!res.ok) {
+        setErroNovo(res.error || 'Não foi possível criar o usuário.');
+        return;
+      }
+      await recarregarAuditoriaSistema();
+      message.success(`Usuário ${values.nome.trim()} criado com acesso liberado e registrado na auditoria!`);
+      setModalNovoOpen(false);
+      formNovo.resetFields();
+      await recarregarUsuarios();
+    } finally {
+      setCriandoUsuario(false);
+    }
+  };
+
+  const abrirModalRemocao = (alvo: UsuarioCadastradoAdmin) => {
+    setErroRemocao(null);
+    setMotivoRemocao('');
+    setUsuarioRemovendo(alvo);
+  };
+
+  const handleConfirmarRemocao = async () => {
+    if (!usuarioRemovendo) return;
+    if (motivoRemocao.trim().length < 5) {
+      setErroRemocao('Informe o motivo da remoção (mínimo 5 caracteres) para registro em auditoria.');
+      return;
+    }
+    setErroRemocao(null);
+    setRemovendoUsuario(true);
+    try {
+      const res = await removerUsuarioAdminDb(usuarioRemovendo.id, motivoRemocao);
+      if (!res.ok) {
+        setErroRemocao(res.error || 'Não foi possível remover o usuário.');
+        return;
+      }
+      const nomeRemovido = usuarioRemovendo.nome;
+      setUsuarios((prev) => prev.filter((item) => item.id !== usuarioRemovendo.id));
+      await recarregarAuditoriaSistema();
+      message.success(`Usuário ${nomeRemovido} removido e registrado na auditoria.`);
+      setUsuarioRemovendo(null);
+      setMotivoRemocao('');
+    } finally {
+      setRemovendoUsuario(false);
+    }
+  };
+
   return (
     <div>
       <div
@@ -255,14 +358,27 @@ export const GestaoUsuariosSecretaria: React.FC<Props> = ({ onVerAuditoriaUsuari
       >
         <div>
           <Title level={3} style={{ margin: 0, color: '#1F2421' }}>
-            Usuários Cadastrados &amp; Credenciais
+            Gerenciar Usuários
           </Title>
           <Text type="secondary" style={{ fontSize: 13 }}>
-            Visualize todas as contas registradas no portal e realize troca auditável de e-mail ou senha para estudantes e equipe.
+            Adicione novas contas, confirme e-mails, altere credenciais ou remova usuários com trilha completa na auditoria.
           </Text>
         </div>
 
         <Space wrap>
+          <Button
+            type="primary"
+            icon={<UserAddOutlined />}
+            disabled={!rpcDisponivel}
+            onClick={abrirModalNovoUsuario}
+            style={
+              !rpcDisponivel
+                ? undefined
+                : { background: '#1B5E3A', borderColor: '#1B5E3A', fontWeight: 600 }
+            }
+          >
+            Novo Usuário
+          </Button>
           {onVerAuditoriaUsuarios && (
             <Button
               icon={<HistoryOutlined />}
@@ -465,10 +581,11 @@ export const GestaoUsuariosSecretaria: React.FC<Props> = ({ onVerAuditoriaUsuari
             {
               title: 'Ações',
               key: 'acoes',
-              width: 240,
+              width: 295,
               fixed: 'right',
               render: (_, r) => {
                 const bloqueadoPorHierarquia = r.role === 'DEV' && user?.role !== 'DEV';
+                const ehProprioUsuario = r.id === user?.id;
                 const desabilitado = !rpcDisponivel || bloqueadoPorHierarquia;
                 const motivoBloqueio = !rpcDisponivel
                   ? 'Aplique os scripts SQL no Supabase para habilitar'
@@ -518,7 +635,25 @@ export const GestaoUsuariosSecretaria: React.FC<Props> = ({ onVerAuditoriaUsuari
                         }
                         onClick={() => abrirModalEdicao(r)}
                       >
-                        Alterar E-mail / Senha
+                        E-mail / Senha
+                      </Button>
+                    </Tooltip>
+
+                    <Tooltip
+                      title={
+                        ehProprioUsuario
+                          ? 'Você não pode remover a própria conta logada'
+                          : motivoBloqueio || 'Remover usuário do sistema'
+                      }
+                    >
+                      <Button
+                        size="small"
+                        danger
+                        icon={<DeleteOutlined />}
+                        disabled={desabilitado || ehProprioUsuario}
+                        onClick={() => abrirModalRemocao(r)}
+                      >
+                        Remover
                       </Button>
                     </Tooltip>
                   </Space>
@@ -717,6 +852,265 @@ export const GestaoUsuariosSecretaria: React.FC<Props> = ({ onVerAuditoriaUsuari
                 </Button>
               </div>
             </Form>
+          </div>
+        )}
+      </Modal>
+
+      {/* Modal Adicionar Novo Usuário */}
+      <Modal
+        open={modalNovoOpen}
+        onCancel={() => {
+          if (!criandoUsuario) setModalNovoOpen(false);
+        }}
+        footer={null}
+        width={540}
+        destroyOnHidden
+        title={
+          <span style={{ fontFamily: "'Merriweather', serif", fontWeight: 700, color: '#1F2421' }}>
+            Adicionar Novo Usuário
+          </span>
+        }
+      >
+        <Alert
+          type="info"
+          showIcon
+          message="Conta criada já confirmada"
+          description="O novo usuário é criado com e-mail já verificado e acesso imediato. A ação fica gravada na auditoria com seu usuário e justificativa."
+          style={{ marginBottom: 14, borderRadius: 6 }}
+        />
+
+        {erroNovo && (
+          <Alert type="error" showIcon message={erroNovo} style={{ marginBottom: 14, borderRadius: 6 }} />
+        )}
+
+        <Form form={formNovo} layout="vertical" onFinish={handleCriarUsuario}>
+          <Form.Item
+            name="nome"
+            label="Nome Completo"
+            rules={[
+              { required: true, message: 'Informe o nome completo' },
+              { min: 3, message: 'Mínimo de 3 caracteres' },
+            ]}
+          >
+            <Input prefix={<UserOutlined style={{ color: '#59615C' }} />} placeholder="Nome completo" />
+          </Form.Item>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
+            <Form.Item
+              name="email"
+              label="E-mail de Acesso"
+              rules={[
+                { required: true, message: 'Informe o e-mail' },
+                { type: 'email', message: 'E-mail inválido' },
+              ]}
+            >
+              <Input prefix={<MailOutlined style={{ color: '#59615C' }} />} placeholder="usuario@exemplo.com" />
+            </Form.Item>
+
+            <Form.Item
+              name="cpf"
+              label="CPF (opcional para equipe)"
+              rules={[
+                {
+                  validator: (_, value) =>
+                    !value || validarCpf(value)
+                      ? Promise.resolve()
+                      : Promise.reject(new Error('CPF inválido')),
+                },
+              ]}
+            >
+              <Input
+                prefix={<IdcardOutlined style={{ color: '#59615C' }} />}
+                placeholder="000.000.000-00"
+                maxLength={14}
+                onChange={(e) => {
+                  formNovo.setFieldValue('cpf', formatarCpf(e.target.value));
+                }}
+              />
+            </Form.Item>
+          </div>
+
+          <Form.Item
+            name="role"
+            label="Perfil de Acesso"
+            rules={[{ required: true, message: 'Selecione o perfil' }]}
+          >
+            <Select
+              options={[
+                { value: 'ALUNO', label: 'Estudante (ALUNO)' },
+                { value: 'ADMIN', label: 'Secretaria / SEMEC (ADMIN)' },
+                ...(user?.role === 'DEV'
+                  ? [{ value: 'DEV', label: 'Desenvolvedor / TI (DEV)' }]
+                  : []),
+              ]}
+            />
+          </Form.Item>
+
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: 6,
+            }}
+          >
+            <Text strong style={{ fontSize: 13, color: '#1F2421' }}>
+              Senha Inicial de Acesso
+            </Text>
+            <Button size="small" icon={<KeyOutlined />} onClick={handleGerarSenhaNovo}>
+              Gerar Temporária
+            </Button>
+          </div>
+
+          {senhaGeradaNovo && (
+            <Alert
+              type="success"
+              showIcon
+              style={{ marginBottom: 10, padding: '6px 12px', borderRadius: 6 }}
+              message={
+                <span style={{ fontSize: 12 }}>
+                  Senha inicial para repasse:{' '}
+                  <Text code copyable>
+                    {senhaGeradaNovo}
+                  </Text>
+                </span>
+              }
+            />
+          )}
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
+            <Form.Item
+              name="senha"
+              label="Senha (mín. 6 caracteres)"
+              rules={[
+                { required: true, message: 'Informe a senha inicial' },
+                { min: 6, message: 'Mínimo de 6 caracteres' },
+              ]}
+            >
+              <Input.Password
+                prefix={<LockOutlined style={{ color: '#59615C' }} />}
+                placeholder="Mínimo 6 caracteres"
+              />
+            </Form.Item>
+
+            <Form.Item
+              name="confirmarSenha"
+              label="Confirmar Senha"
+              dependencies={['senha']}
+              rules={[
+                { required: true, message: 'Confirme a senha' },
+                ({ getFieldValue }) => ({
+                  validator(_, value) {
+                    if (!value || getFieldValue('senha') === value) return Promise.resolve();
+                    return Promise.reject(new Error('As senhas não coincidem'));
+                  },
+                }),
+              ]}
+            >
+              <Input.Password
+                prefix={<LockOutlined style={{ color: '#59615C' }} />}
+                placeholder="Repita a senha"
+              />
+            </Form.Item>
+          </div>
+
+          <Form.Item
+            name="motivo"
+            label="Motivo / Justificativa para Auditoria"
+            rules={[
+              { required: true, message: 'Informe o motivo do cadastro' },
+              { min: 5, message: 'Mínimo de 5 caracteres' },
+            ]}
+          >
+            <TextArea
+              rows={2}
+              placeholder="Ex: Criação de conta para atendente da SEMEC / cadastro presencial de estudante."
+            />
+          </Form.Item>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button disabled={criandoUsuario} onClick={() => setModalNovoOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              type="primary"
+              htmlType="submit"
+              loading={criandoUsuario}
+              icon={<UserAddOutlined />}
+              style={{ background: '#1B5E3A', borderColor: '#1B5E3A', fontWeight: 600 }}
+            >
+              Criar Usuário e Registrar Auditoria
+            </Button>
+          </div>
+        </Form>
+      </Modal>
+
+      {/* Modal Confirmar Remoção Auditável de Usuário */}
+      <Modal
+        open={Boolean(usuarioRemovendo)}
+        onCancel={() => {
+          if (!removendoUsuario) setUsuarioRemovendo(null);
+        }}
+        footer={null}
+        width={480}
+        destroyOnHidden
+        title={
+          <span style={{ fontFamily: "'Merriweather', serif", fontWeight: 700, color: '#A83A28' }}>
+            Remover Usuário do Portal
+          </span>
+        }
+      >
+        {usuarioRemovendo && (
+          <div>
+            <Alert
+              type="warning"
+              showIcon
+              message={`Remover acesso de ${usuarioRemovendo.nome}?`}
+              description={
+                <span>
+                  E-mail: <strong>{usuarioRemovendo.email}</strong> (Perfil:{' '}
+                  <strong>{usuarioRemovendo.role}</strong>). A conta de login será excluída
+                  permanentemente; protocolos históricos e logs de auditoria são preservados.
+                </span>
+              }
+              style={{ marginBottom: 14, borderRadius: 6 }}
+            />
+
+            {erroRemocao && (
+              <Alert
+                type="error"
+                showIcon
+                message={erroRemocao}
+                style={{ marginBottom: 12, borderRadius: 6 }}
+              />
+            )}
+
+            <div style={{ marginBottom: 14 }}>
+              <Text strong style={{ display: 'block', marginBottom: 6, color: '#1F2421' }}>
+                Motivo / Justificativa para Auditoria (obrigatório):
+              </Text>
+              <TextArea
+                rows={3}
+                value={motivoRemocao}
+                onChange={(e) => setMotivoRemocao(e.target.value)}
+                placeholder="Ex: Conta duplicada / ex-servidor desligado / solicitação de exclusão..."
+              />
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <Button disabled={removendoUsuario} onClick={() => setUsuarioRemovendo(null)}>
+                Cancelar
+              </Button>
+              <Button
+                danger
+                type="primary"
+                loading={removendoUsuario}
+                icon={<DeleteOutlined />}
+                onClick={() => void handleConfirmarRemocao()}
+              >
+                Confirmar Remoção
+              </Button>
+            </div>
           </div>
         )}
       </Modal>
