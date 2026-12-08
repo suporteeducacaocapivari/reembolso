@@ -19,14 +19,26 @@ interface AuthContextType {
   emRecuperacaoSenha: boolean;
   erroRecuperacaoInicial: string | null;
   limparErroRecuperacaoInicial: () => void;
-  login: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  avisoConfirmacaoInicial: string | null;
+  erroConfirmacaoInicial: string | null;
+  limparMensagensConfirmacao: () => void;
+  login: (
+    email: string,
+    password: string
+  ) => Promise<{ ok: boolean; emailNotConfirmed?: boolean; error?: string }>;
   registrarAluno: (
     nome: string,
     cpf: string,
     email: string,
     password: string,
     biometria?: { fotoBase64: string; hashAssinatura: string }
-  ) => Promise<{ ok: boolean; requiresEmailConfirmation?: boolean; error?: string }>;
+  ) => Promise<{
+    ok: boolean;
+    requiresEmailConfirmation?: boolean;
+    alreadyRegistered?: boolean;
+    error?: string;
+  }>;
+  reenviarConfirmacaoEmail: (email: string) => Promise<{ ok: boolean; error?: string }>;
   solicitarRecuperacaoSenha: (
     email: string
   ) => Promise<{ ok: boolean; protocolo?: string; error?: string }>;
@@ -120,10 +132,12 @@ function gerarCodigoProtocolo(prefixo: 'REC' | 'ALT'): string {
 
 function inspecionarUrlRecuperacao(): {
   isRecovery: boolean;
+  isEmailConfirmation: boolean;
   tokenHash?: string;
+  confirmType?: 'signup' | 'email';
   errorDesc?: string;
 } {
-  if (typeof window === 'undefined') return { isRecovery: false };
+  if (typeof window === 'undefined') return { isRecovery: false, isEmailConfirmation: false };
   const rawHash = window.location.hash || '';
   const rawSearch = window.location.search || '';
   const hashParams = new URLSearchParams(rawHash.startsWith('#') ? rawHash.slice(1) : rawHash);
@@ -135,11 +149,16 @@ function inspecionarUrlRecuperacao(): {
   const type = hashParams.get('type') || searchParams.get('type');
   const tokenHash = searchParams.get('token_hash') || undefined;
 
+  const isSignupType = type === 'signup' || type === 'email';
+  const isRecoveryType = type === 'recovery';
+
   return {
     isRecovery:
-      type === 'recovery' ||
-      Boolean(errorCode && (type === 'recovery' || errorCode.includes('otp'))),
+      isRecoveryType ||
+      (!isSignupType && Boolean(errorCode && errorCode.includes('otp'))),
+    isEmailConfirmation: isSignupType,
     tokenHash,
+    confirmType: type === 'email' ? 'email' : type === 'signup' ? 'signup' : undefined,
     errorDesc,
   };
 }
@@ -153,11 +172,21 @@ function limparParametrosUrl(): void {
 
 function traduzirErroAuth(msg: string): string {
   const lower = (msg || '').toLowerCase();
+  if (lower.includes('already registered') || lower.includes('user already exists')) {
+    return 'Este e-mail já está cadastrado no portal. Tente entrar na aba "Entrar" ou utilize "Esqueceu sua senha?".';
+  }
+  if (
+    lower.includes('sending confirmation email') ||
+    lower.includes('error sending confirmation') ||
+    lower.includes('confirmation mail')
+  ) {
+    return 'Não foi possível enviar o e-mail de confirmação neste momento (servidor SMTP do Supabase indisponível ou não configurado). Contate a SEMEC para liberação do acesso.';
+  }
   if (lower.includes('rate limit') || lower.includes('once every') || lower.includes('too many')) {
     return 'Por segurança, aguarde cerca de 60 segundos antes de solicitar um novo envio.';
   }
   if (lower.includes('expired') || lower.includes('invalid')) {
-    return 'O link ou código de recuperação é inválido ou expirou. Solicite um novo protocolo.';
+    return 'O link ou código de verificação é inválido ou expirou. Solicite um novo envio.';
   }
   if (lower.includes('different from the old password') || lower.includes('same_password')) {
     return 'A nova senha deve ser diferente da senha utilizada anteriormente.';
@@ -166,7 +195,7 @@ function traduzirErroAuth(msg: string): string {
     return 'A senha informada é muito curta. Utilize no mínimo 6 caracteres com letras e números.';
   }
   if (lower.includes('sending recovery email') || lower.includes('smtp') || lower.includes('500')) {
-    return 'Não foi possível disparar o e-mail de recuperação neste momento (serviço de e-mail indisponível). Contate a SEMEC pelo e-mail transporte.universitario@capivari.sp.gov.br.';
+    return 'Não foi possível disparar o e-mail neste momento (serviço SMTP indisponível ou não configurado no servidor). Contate a SEMEC pelo e-mail transporte.universitario@capivari.sp.gov.br.';
   }
   return msg || 'Não foi possível concluir a operação de segurança.';
 }
@@ -203,13 +232,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
   });
   const [erroRecuperacaoInicial, setErroRecuperacaoInicial] = useState<string | null>(() => {
-    if (estadoInicialUrl.errorDesc) {
+    if (estadoInicialUrl.isRecovery && estadoInicialUrl.errorDesc) {
+      return traduzirErroAuth(estadoInicialUrl.errorDesc);
+    }
+    return null;
+  });
+  const [avisoConfirmacaoInicial, setAvisoConfirmacaoInicial] = useState<string | null>(null);
+  const [erroConfirmacaoInicial, setErroConfirmacaoInicial] = useState<string | null>(() => {
+    if (estadoInicialUrl.isEmailConfirmation && estadoInicialUrl.errorDesc) {
       return traduzirErroAuth(estadoInicialUrl.errorDesc);
     }
     return null;
   });
 
   const limparErroRecuperacaoInicial = () => setErroRecuperacaoInicial(null);
+  const limparMensagensConfirmacao = () => {
+    setAvisoConfirmacaoInicial(null);
+    setErroConfirmacaoInicial(null);
+  };
 
   const carregarPerfilSupabase = async (
     uid: string,
@@ -326,6 +366,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           }
 
+          // Suporte a confirmação de cadastro por e-mail (?token_hash=...&type=signup|email ou hash implicit)
+          if (estadoInicialUrl.isEmailConfirmation && !estadoInicialUrl.errorDesc) {
+            if (estadoInicialUrl.tokenHash) {
+              const { error: confirmErr } = await supabase.auth.verifyOtp({
+                token_hash: estadoInicialUrl.tokenHash,
+                type: estadoInicialUrl.confirmType || 'signup',
+              });
+              if (ativo) {
+                if (confirmErr) {
+                  setErroConfirmacaoInicial(traduzirErroAuth(confirmErr.message));
+                } else {
+                  setAvisoConfirmacaoInicial('E-mail confirmado com sucesso! Seu acesso está liberado.');
+                }
+              }
+            } else if (ativo) {
+              setAvisoConfirmacaoInicial('E-mail confirmado com sucesso! Seu acesso está liberado.');
+            }
+            limparParametrosUrl();
+          }
+
           const { data } = await supabase.auth.getSession();
           if (data.session?.user && ativo) {
             const u = data.session.user;
@@ -383,7 +443,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  const login = async (email: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+  const login = async (
+    email: string,
+    password: string
+  ): Promise<{ ok: boolean; emailNotConfirmed?: boolean; error?: string }> => {
     const emailLimpo = email.trim().toLowerCase();
 
     if (isSupabaseConfigured && supabase) {
@@ -397,7 +460,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (lower.includes('email not confirmed')) {
           return {
             ok: false,
-            error: 'Seu e-mail aguarda confirmação. Verifique sua caixa de entrada e spam.',
+            emailNotConfirmed: true,
+            error:
+              'Seu e-mail ainda aguarda confirmação. Verifique sua caixa de entrada e spam, clique em "Reenviar e-mail de confirmação" abaixo ou solicite liberação à SEMEC.',
           };
         }
         return { ok: false, error: 'E-mail ou senha inválidos. Verifique suas credenciais.' };
@@ -428,14 +493,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     email: string,
     password: string,
     biometria?: { fotoBase64: string; hashAssinatura: string }
-  ): Promise<{ ok: boolean; requiresEmailConfirmation?: boolean; error?: string }> => {
+  ): Promise<{
+    ok: boolean;
+    requiresEmailConfirmation?: boolean;
+    alreadyRegistered?: boolean;
+    error?: string;
+  }> => {
     const emailLimpo = email.trim().toLowerCase();
+    const emailRedirectTo =
+      typeof window !== 'undefined' ? `${window.location.origin}/?type=signup` : undefined;
 
     if (isSupabaseConfigured && supabase) {
       const { data, error } = await supabase.auth.signUp({
         email: emailLimpo,
         password,
         options: {
+          emailRedirectTo,
           data: {
             nome,
             cpf,
@@ -450,6 +523,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (data.user) {
+        // Quando o e-mail já existe com confirmação habilitada, o GoTrue retorna identidades vazias sem disparar erro nem e-mail
+        if (
+          !data.session &&
+          Array.isArray(data.user.identities) &&
+          data.user.identities.length === 0
+        ) {
+          return {
+            ok: false,
+            alreadyRegistered: true,
+            error:
+              'Este e-mail já está cadastrado no portal. Acesse pela aba "Entrar" ou clique em "Esqueceu sua senha?".',
+          };
+        }
+
         // Só persiste perfil diretamente quando já existe sessão ativa (sem bloqueio de confirmação de e-mail)
         if (data.session) {
           await supabase.from('perfis_usuarios').upsert({
@@ -494,6 +581,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ok: false,
       error: 'Não foi possível concluir o cadastro. Verifique a conexão com o servidor.',
     };
+  };
+
+  const reenviarConfirmacaoEmail = async (
+    email: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const emailLimpo = email.trim().toLowerCase();
+    if (!emailLimpo) {
+      return { ok: false, error: 'Informe o e-mail para reenviar a confirmação.' };
+    }
+    if (!isSupabaseConfigured || !supabase) {
+      return { ok: false, error: 'Serviço de autenticação indisponível no momento.' };
+    }
+
+    const emailRedirectTo =
+      typeof window !== 'undefined' ? `${window.location.origin}/?type=signup` : undefined;
+
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: emailLimpo,
+      options: { emailRedirectTo },
+    });
+
+    if (error) {
+      return { ok: false, error: traduzirErroAuth(error.message) };
+    }
+    return { ok: true };
   };
 
   const solicitarRecuperacaoSenha = async (
@@ -733,8 +846,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         emRecuperacaoSenha,
         erroRecuperacaoInicial,
         limparErroRecuperacaoInicial,
+        avisoConfirmacaoInicial,
+        erroConfirmacaoInicial,
+        limparMensagensConfirmacao,
         login,
         registrarAluno,
+        reenviarConfirmacaoEmail,
         solicitarRecuperacaoSenha,
         validarCodigoRecuperacaoOtp,
         redefinirNovaSenha,

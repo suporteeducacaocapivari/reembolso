@@ -7,6 +7,7 @@ import {
   Form,
   Input,
   Modal,
+  Popconfirm,
   Select,
   Space,
   Statistic,
@@ -36,6 +37,7 @@ import { useApp } from '../context/AppContext';
 import {
   atualizarCredenciaisUsuarioAdminDb,
   carregarUsuariosCadastradosDb,
+  confirmarEmailUsuarioAdminDb,
 } from '../services/databaseService';
 import type { UsuarioCadastradoAdmin } from '../types';
 
@@ -71,6 +73,7 @@ export const GestaoUsuariosSecretaria: React.FC<Props> = ({ onVerAuditoriaUsuari
 
   const [usuarioEditando, setUsuarioEditando] = useState<UsuarioCadastradoAdmin | null>(null);
   const [salvandoEdicao, setSalvandoEdicao] = useState(false);
+  const [confirmandoUserId, setConfirmandoUserId] = useState<string | null>(null);
   const [erroEdicao, setErroEdicao] = useState<string | null>(null);
   const [senhaGeradaRecente, setSenhaGeradaRecente] = useState<string | null>(null);
   const [formEdicao] = Form.useForm();
@@ -210,6 +213,31 @@ export const GestaoUsuariosSecretaria: React.FC<Props> = ({ onVerAuditoriaUsuari
       await recarregarUsuarios();
     } finally {
       setSalvandoEdicao(false);
+    }
+  };
+
+  const handleConfirmarEmailAdmin = async (alvo: UsuarioCadastradoAdmin) => {
+    setConfirmandoUserId(alvo.id);
+    try {
+      const res = await confirmarEmailUsuarioAdminDb(
+        alvo.id,
+        'Liberação manual pela SEMEC devido à ausência de e-mail de confirmação'
+      );
+      if (!res.ok) {
+        message.error(res.error || 'Não foi possível confirmar o e-mail.');
+        return;
+      }
+      setUsuarios((prev) =>
+        prev.map((item) =>
+          item.id === alvo.id
+            ? { ...item, emailConfirmedAt: res.emailConfirmedAt || new Date().toISOString() }
+            : item
+        )
+      );
+      await recarregarAuditoriaSistema();
+      message.success(`E-mail de ${alvo.nome} confirmado e acesso liberado!`);
+    } finally {
+      setConfirmandoUserId(null);
     }
   };
 
@@ -437,33 +465,63 @@ export const GestaoUsuariosSecretaria: React.FC<Props> = ({ onVerAuditoriaUsuari
             {
               title: 'Ações',
               key: 'acoes',
-              width: 185,
+              width: 240,
               fixed: 'right',
               render: (_, r) => {
                 const bloqueadoPorHierarquia = r.role === 'DEV' && user?.role !== 'DEV';
                 const desabilitado = !rpcDisponivel || bloqueadoPorHierarquia;
                 const motivoBloqueio = !rpcDisponivel
-                  ? 'Aplique o SQL supabase/migrations_admin_usuarios.sql no Supabase para habilitar'
+                  ? 'Aplique os scripts SQL no Supabase para habilitar'
                   : bloqueadoPorHierarquia
                   ? 'Apenas usuários DEV podem alterar contas DEV'
                   : '';
 
                 return (
-                  <Tooltip title={motivoBloqueio}>
-                    <Button
-                      size="small"
-                      icon={<EditOutlined />}
-                      disabled={desabilitado}
-                      style={
-                        desabilitado
-                          ? undefined
-                          : { borderColor: '#1B5E3A', color: '#1B5E3A', fontWeight: 600 }
-                      }
-                      onClick={() => abrirModalEdicao(r)}
-                    >
-                      Alterar E-mail / Senha
-                    </Button>
-                  </Tooltip>
+                  <Space size={6} wrap>
+                    {!r.emailConfirmedAt && (
+                      <Tooltip title={motivoBloqueio || 'Liberar login manualmente sem depender do e-mail'}>
+                        <Popconfirm
+                          title={`Confirmar o e-mail de ${r.nome}?`}
+                          description="O estudante poderá acessar imediatamente com o e-mail e senha cadastrados. A ação ficará registrada na auditoria."
+                          okText="Confirmar Acesso"
+                          cancelText="Cancelar"
+                          disabled={desabilitado}
+                          onConfirm={() => void handleConfirmarEmailAdmin(r)}
+                        >
+                          <Button
+                            size="small"
+                            type="primary"
+                            icon={<CheckCircleOutlined />}
+                            loading={confirmandoUserId === r.id}
+                            disabled={desabilitado}
+                            style={
+                              desabilitado
+                                ? undefined
+                                : { background: '#1B5E3A', borderColor: '#1B5E3A', fontWeight: 600 }
+                            }
+                          >
+                            Confirmar E-mail
+                          </Button>
+                        </Popconfirm>
+                      </Tooltip>
+                    )}
+
+                    <Tooltip title={motivoBloqueio}>
+                      <Button
+                        size="small"
+                        icon={<EditOutlined />}
+                        disabled={desabilitado}
+                        style={
+                          desabilitado
+                            ? undefined
+                            : { borderColor: '#1B5E3A', color: '#1B5E3A', fontWeight: 600 }
+                        }
+                        onClick={() => abrirModalEdicao(r)}
+                      >
+                        Alterar E-mail / Senha
+                      </Button>
+                    </Tooltip>
+                  </Space>
                 );
               },
             },

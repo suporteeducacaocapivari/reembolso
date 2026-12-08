@@ -65,8 +65,12 @@ export const LoginPage: React.FC<{ onOpenCookies?: () => void }> = ({ onOpenCook
     emRecuperacaoSenha,
     erroRecuperacaoInicial,
     limparErroRecuperacaoInicial,
+    avisoConfirmacaoInicial,
+    erroConfirmacaoInicial,
+    limparMensagensConfirmacao,
     login,
     registrarAluno,
+    reenviarConfirmacaoEmail,
     solicitarRecuperacaoSenha,
     validarCodigoRecuperacaoOtp,
     redefinirNovaSenha,
@@ -75,7 +79,13 @@ export const LoginPage: React.FC<{ onOpenCookies?: () => void }> = ({ onOpenCook
 
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  const [sucessoBanner, setSucessoBanner] = useState<string | null>(null);
+  const [sucessoBanner, setSucessoBanner] = useState<{
+    titulo: string;
+    descricao: string;
+  } | null>(null);
+  const [emailConfirmacaoPendente, setEmailConfirmacaoPendente] = useState<string | null>(null);
+  const [cooldownConfirmacao, setCooldownConfirmacao] = useState(0);
+  const [reenviandoConfirmacao, setReenviandoConfirmacao] = useState(false);
   const [aba, setAba] = useState<'login' | 'cadastro'>('login');
 
   // Estados do fluxo "Esqueceu a Senha"
@@ -119,9 +129,19 @@ export const LoginPage: React.FC<{ onOpenCookies?: () => void }> = ({ onOpenCook
     return () => window.clearInterval(timer);
   }, [cooldownSegundos]);
 
+  useEffect(() => {
+    if (cooldownConfirmacao <= 0) return;
+    const timer = window.setInterval(() => {
+      setCooldownConfirmacao((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldownConfirmacao]);
+
   const abrirFluxoEsqueceuSenha = () => {
     setErro(null);
     setSucessoBanner(null);
+    setEmailConfirmacaoPendente(null);
+    limparMensagensConfirmacao();
     const emailPreenchido = (formLogin.getFieldValue('email') || '').trim();
     if (emailPreenchido) {
       setEmailRecuperacao(emailPreenchido);
@@ -140,11 +160,16 @@ export const LoginPage: React.FC<{ onOpenCookies?: () => void }> = ({ onOpenCook
   const handleLogin = async (values: { email: string; password: string }) => {
     setErro(null);
     setSucessoBanner(null);
+    setEmailConfirmacaoPendente(null);
+    limparMensagensConfirmacao();
     setLoading(true);
     try {
       const res = await login(values.email, values.password);
       if (!res.ok) {
         setErro(res.error || 'Falha ao entrar.');
+        if (res.emailNotConfirmed) {
+          setEmailConfirmacaoPendente(values.email.trim().toLowerCase());
+        }
       } else {
         message.success('Acesso autorizado!');
       }
@@ -165,6 +190,8 @@ export const LoginPage: React.FC<{ onOpenCookies?: () => void }> = ({ onOpenCook
     }
     setErro(null);
     setSucessoBanner(null);
+    setEmailConfirmacaoPendente(null);
+    limparMensagensConfirmacao();
     setLoading(true);
     try {
       const res = await registrarAluno(
@@ -180,18 +207,40 @@ export const LoginPage: React.FC<{ onOpenCookies?: () => void }> = ({ onOpenCook
       if (!res.ok) {
         setErro(res.error || 'Não foi possível concluir o cadastro.');
       } else if (res.requiresEmailConfirmation) {
+        const emailLimpo = values.email.trim().toLowerCase();
         formCadastro.resetFields();
         setBiometriaCadastro(undefined);
         setAba('login');
-        setSucessoBanner(
-          'Cadastro realizado! Enviamos um link de confirmação para o seu e-mail. Confirme-o antes de fazer login.'
-        );
+        formLogin.setFieldsValue({ email: emailLimpo, password: '' });
+        setEmailConfirmacaoPendente(emailLimpo);
+        setCooldownConfirmacao(60);
+        setSucessoBanner({
+          titulo: 'Cadastro Realizado — Aguardando Confirmação de E-mail',
+          descricao: `Sua conta para ${mascararEmail(emailLimpo)} foi criada! Caso não receba o link de confirmação em até 2 minutos (inclusive na pasta Spam/Lixo Eletrônico), clique em "Reenviar e-mail de confirmação" ou procure a SEMEC para liberação manual.`,
+        });
         message.success('Conta criada! Verifique seu e-mail para confirmar o acesso.');
       } else {
         message.success('Conta de estudante e biometria facial cadastradas com sucesso!');
       }
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleReenviarConfirmacao = async () => {
+    if (!emailConfirmacaoPendente || cooldownConfirmacao > 0) return;
+    setErro(null);
+    setReenviandoConfirmacao(true);
+    try {
+      const res = await reenviarConfirmacaoEmail(emailConfirmacaoPendente);
+      if (!res.ok) {
+        setErro(res.error || 'Não foi possível reenviar o e-mail de confirmação.');
+        return;
+      }
+      setCooldownConfirmacao(60);
+      message.success('E-mail de confirmação reenviado! Verifique também a pasta Spam/Lixo Eletrônico.');
+    } finally {
+      setReenviandoConfirmacao(false);
     }
   };
 
@@ -280,9 +329,10 @@ export const LoginPage: React.FC<{ onOpenCookies?: () => void }> = ({ onOpenCook
         formLogin.setFieldsValue({ email: res.email, password: '' });
       }
 
-      setSucessoBanner(
-        `Senha redefinida com sucesso (Protocolo ${res.protocolo || 'confirmado'}). Utilize sua nova senha para entrar.`
-      );
+      setSucessoBanner({
+        titulo: 'Protocolo de Recuperação Concluído',
+        descricao: `Senha redefinida com sucesso (Protocolo ${res.protocolo || 'confirmado'}). Utilize sua nova senha para entrar.`,
+      });
       message.success('Nova senha cadastrada com sucesso!');
     } finally {
       setLoading(false);
@@ -347,15 +397,59 @@ export const LoginPage: React.FC<{ onOpenCookies?: () => void }> = ({ onOpenCook
             </Text>
           </div>
 
+          {avisoConfirmacaoInicial && !emRecuperacaoSenha && !modoRecuperacao && (
+            <Alert
+              type="success"
+              showIcon
+              icon={<CheckCircleOutlined />}
+              message="E-mail Confirmado"
+              description={avisoConfirmacaoInicial}
+              closable
+              onClose={limparMensagensConfirmacao}
+              style={{ marginBottom: 16, borderRadius: 6 }}
+            />
+          )}
+
+          {erroConfirmacaoInicial && !emRecuperacaoSenha && !modoRecuperacao && (
+            <Alert
+              type="error"
+              showIcon
+              message="Falha na Confirmação de E-mail"
+              description={erroConfirmacaoInicial}
+              closable
+              onClose={limparMensagensConfirmacao}
+              style={{ marginBottom: 16, borderRadius: 6 }}
+            />
+          )}
+
           {sucessoBanner && !emRecuperacaoSenha && !modoRecuperacao && (
             <Alert
               type="success"
               showIcon
               icon={<CheckCircleOutlined />}
-              message="Protocolo de Recuperação Concluído"
-              description={sucessoBanner}
+              message={sucessoBanner.titulo}
+              description={sucessoBanner.descricao}
               closable
-              onClose={() => setSucessoBanner(null)}
+              onClose={() => {
+                setSucessoBanner(null);
+                setEmailConfirmacaoPendente(null);
+              }}
+              action={
+                emailConfirmacaoPendente ? (
+                  <Button
+                    size="small"
+                    type="primary"
+                    loading={reenviandoConfirmacao}
+                    disabled={cooldownConfirmacao > 0}
+                    onClick={() => void handleReenviarConfirmacao()}
+                    style={{ background: '#1B5E3A', borderColor: '#1B5E3A' }}
+                  >
+                    {cooldownConfirmacao > 0
+                      ? `Reenviar em ${cooldownConfirmacao}s`
+                      : 'Reenviar e-mail de confirmação'}
+                  </Button>
+                ) : undefined
+              }
               style={{ marginBottom: 16, borderRadius: 6 }}
             />
           )}
@@ -367,6 +461,21 @@ export const LoginPage: React.FC<{ onOpenCookies?: () => void }> = ({ onOpenCook
               message={erro}
               closable
               onClose={() => setErro(null)}
+              action={
+                emailConfirmacaoPendente && !sucessoBanner && !emRecuperacaoSenha && !modoRecuperacao ? (
+                  <Button
+                    size="small"
+                    danger
+                    loading={reenviandoConfirmacao}
+                    disabled={cooldownConfirmacao > 0}
+                    onClick={() => void handleReenviarConfirmacao()}
+                  >
+                    {cooldownConfirmacao > 0
+                      ? `Reenviar em ${cooldownConfirmacao}s`
+                      : 'Reenviar e-mail de confirmação'}
+                  </Button>
+                ) : undefined
+              }
               style={{ marginBottom: 16, borderRadius: 6 }}
             />
           )}

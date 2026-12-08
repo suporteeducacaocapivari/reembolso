@@ -720,3 +720,45 @@ export async function atualizarCredenciaisUsuarioAdminDb(params: {
     emailAtual: data?.email_atual,
   };
 }
+
+export async function confirmarEmailUsuarioAdminDb(
+  targetUserId: string,
+  motivo = 'Confirmação administrativa de e-mail pela SEMEC'
+): Promise<{
+  ok: boolean;
+  emailConfirmedAt?: string;
+  error?: string;
+}> {
+  if (!supabase) {
+    return {
+      ok: false,
+      error: 'Operação indisponível sem conexão ativa com o Supabase.',
+    };
+  }
+
+  const { data, error } = await supabase.rpc('admin_confirmar_email_usuario', {
+    p_target_user_id: targetUserId,
+    p_motivo: motivo.trim() || 'Confirmação administrativa de e-mail pela SEMEC',
+  });
+
+  if (error) {
+    const msg = error.message || '';
+    if (
+      error.code === 'PGRST202' ||
+      error.code === '42883' ||
+      msg.toLowerCase().includes('admin_confirmar_email_usuario')
+    ) {
+      return {
+        ok: false,
+        error:
+          'Função RPC não encontrada no banco. Execute o script supabase/migrations_confirmacao_email.sql no SQL Editor do Supabase.',
+      };
+    }
+    return { ok: false, error: msg || 'Erro ao confirmar o e-mail do usuário.' };
+  }
+
+  return {
+    ok: true,
+    emailConfirmedAt: data?.email_confirmed_at || new Date().toISOString(),
+  };
+}
