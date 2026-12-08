@@ -296,6 +296,7 @@ export const RecadastroFase1: React.FC = () => {
 
       if (etapaAlvo !== currentStep) {
         setCurrentStep(etapaAlvo);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       }
 
       const motivoCampo = firstError?.errors?.[0];
@@ -790,112 +791,101 @@ export const RecadastroFase1: React.FC = () => {
             )}
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))', gap: 16 }}>
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Text strong style={{ color: '#1F2421' }}>1. Comprovante de Endereço *</Text>
-                  {docResidenciaUrl && <Tag color="success">Anexado</Tag>}
-                </div>
-                <Paragraph type="secondary" style={{ fontSize: 12, margin: '4px 0 8px' }}>
-                  Conta recente de água, luz ou IPTU em Capivari/SP
-                </Paragraph>
-                <Upload.Dragger
-                  beforeUpload={(f) => handleUploadAnexo(f, 'residencia')}
-                  showUploadList={false}
-                  accept="image/*,.pdf"
-                  disabled={uploadingDoc === 'residencia'}
-                  style={{ padding: 14, background: '#F9F7F2', borderColor: docResidenciaUrl ? '#1B5E3A' : '#E6E0D4', borderRadius: 6 }}
-                >
-                  <p className="ant-upload-drag-icon">
-                    <InboxOutlined style={{ color: '#1B5E3A', fontSize: 28 }} />
-                  </p>
-                  <p className="ant-upload-text" style={{ fontSize: 13 }}>
-                    {uploadingDoc === 'residencia' ? 'Enviando...' : docResidenciaUrl ? 'Substituir documento' : 'Clique ou arraste (PDF/Imagem)'}
-                  </p>
-                </Upload.Dragger>
-                {docResidenciaUrl && (
-                  <Button
-                    size="small"
-                    type="link"
-                    icon={<EyeOutlined />}
-                    onClick={() => window.open(docResidenciaUrl, '_blank')}
-                    style={{ padding: 0, marginTop: 4, color: '#1B5E3A' }}
+              {[
+                {
+                  tipo: 'residencia' as const,
+                  titulo: '1. Comprovante de Endereço *',
+                  subtitulo: 'Conta recente de água, luz ou IPTU em Capivari/SP',
+                  obrigatorio: true,
+                  url: docResidenciaUrl,
+                  textoVisualizar: 'Visualizar comprovante anexado',
+                },
+                {
+                  tipo: 'matricula' as const,
+                  titulo: '2. Matrícula / Frequência *',
+                  subtitulo: 'Declaração da instituição de ensino',
+                  obrigatorio: true,
+                  url: docMatriculaUrl,
+                  textoVisualizar: 'Visualizar declaração anexada',
+                },
+                {
+                  tipo: 'complementar' as const,
+                  titulo:
+                    faixaDesejada === '100%'
+                      ? '3. Comprovantes de Renda / RG'
+                      : '3. RG/CPF, Cartão BB e Empresa',
+                  subtitulo: 'Documentos previstos no Art. 3º do Decreto nº 6.892/2019',
+                  obrigatorio: false,
+                  url: docComplementarUrl,
+                  textoVisualizar: 'Visualizar anexo complementar',
+                },
+              ].map((doc) => (
+                <div key={doc.tipo} className={`semec-upload-card ${doc.url ? 'is-attached' : ''}`}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'flex-start',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                    }}
                   >
-                    Visualizar comprovante anexado
-                  </Button>
-                )}
-              </div>
+                    <Text strong style={{ color: '#1F2421', fontSize: 13.5, flex: '1 1 160px' }}>
+                      {doc.titulo}
+                    </Text>
+                    {doc.url ? (
+                      <Tag color="success" style={{ margin: 0, fontWeight: 600 }}>
+                        Anexado
+                      </Tag>
+                    ) : (
+                      <Tag color={doc.obrigatorio ? 'warning' : 'default'} style={{ margin: 0 }}>
+                        {doc.obrigatorio ? 'Obrigatório' : 'Opcional'}
+                      </Tag>
+                    )}
+                  </div>
 
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Text strong style={{ color: '#1F2421' }}>2. Matrícula / Frequência *</Text>
-                  {docMatriculaUrl && <Tag color="success">Anexado</Tag>}
-                </div>
-                <Paragraph type="secondary" style={{ fontSize: 12, margin: '4px 0 8px' }}>
-                  Declaração da instituição de ensino
-                </Paragraph>
-                <Upload.Dragger
-                  beforeUpload={(f) => handleUploadAnexo(f, 'matricula')}
-                  showUploadList={false}
-                  accept="image/*,.pdf"
-                  disabled={uploadingDoc === 'matricula'}
-                  style={{ padding: 14, background: '#F9F7F2', borderColor: docMatriculaUrl ? '#1B5E3A' : '#E6E0D4', borderRadius: 6 }}
-                >
-                  <p className="ant-upload-drag-icon">
-                    <InboxOutlined style={{ color: '#1B5E3A', fontSize: 28 }} />
-                  </p>
-                  <p className="ant-upload-text" style={{ fontSize: 13 }}>
-                    {uploadingDoc === 'matricula' ? 'Enviando...' : docMatriculaUrl ? 'Substituir documento' : 'Clique ou arraste (PDF/Imagem)'}
-                  </p>
-                </Upload.Dragger>
-                {docMatriculaUrl && (
-                  <Button
-                    size="small"
-                    type="link"
-                    icon={<EyeOutlined />}
-                    onClick={() => window.open(docMatriculaUrl, '_blank')}
-                    style={{ padding: 0, marginTop: 4, color: '#1B5E3A' }}
-                  >
-                    Visualizar declaração anexada
-                  </Button>
-                )}
-              </div>
+                  <Paragraph type="secondary" style={{ fontSize: 12, margin: 0, lineHeight: 1.4 }}>
+                    {doc.subtitulo}
+                  </Paragraph>
 
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Text strong style={{ color: '#1F2421' }}>
-                    3. {faixaDesejada === '100%' ? 'Comprovantes de Renda / RG' : 'RG/CPF, Cartão BB e Empresa'}
-                  </Text>
-                  {docComplementarUrl && <Tag color="success">Anexado</Tag>}
-                </div>
-                <Paragraph type="secondary" style={{ fontSize: 12, margin: '4px 0 8px' }}>
-                  Documentos previstos no Art. 3º do Decreto nº 6.892/2019
-                </Paragraph>
-                <Upload.Dragger
-                  beforeUpload={(f) => handleUploadAnexo(f, 'complementar')}
-                  showUploadList={false}
-                  accept="image/*,.pdf"
-                  disabled={uploadingDoc === 'complementar'}
-                  style={{ padding: 14, background: '#F9F7F2', borderColor: docComplementarUrl ? '#1B5E3A' : '#E6E0D4', borderRadius: 6 }}
-                >
-                  <p className="ant-upload-drag-icon">
-                    <InboxOutlined style={{ color: '#1B5E3A', fontSize: 28 }} />
-                  </p>
-                  <p className="ant-upload-text" style={{ fontSize: 13 }}>
-                    {uploadingDoc === 'complementar' ? 'Enviando...' : docComplementarUrl ? 'Substituir documento' : 'Clique ou arraste (PDF/Imagem)'}
-                  </p>
-                </Upload.Dragger>
-                {docComplementarUrl && (
-                  <Button
-                    size="small"
-                    type="link"
-                    icon={<EyeOutlined />}
-                    onClick={() => window.open(docComplementarUrl, '_blank')}
-                    style={{ padding: 0, marginTop: 4, color: '#1B5E3A' }}
+                  <Upload.Dragger
+                    beforeUpload={(f) => handleUploadAnexo(f, doc.tipo)}
+                    showUploadList={false}
+                    accept="image/*,.pdf"
+                    disabled={uploadingDoc === doc.tipo}
+                    style={{
+                      background: '#F9F7F2',
+                      borderColor: doc.url ? '#1B5E3A' : '#E6E0D4',
+                      borderRadius: 6,
+                    }}
                   >
-                    Visualizar anexo complementar
-                  </Button>
-                )}
-              </div>
+                    <div style={{ padding: '6px 4px' }}>
+                      <p className="ant-upload-drag-icon" style={{ marginBottom: 6 }}>
+                        <InboxOutlined style={{ color: '#1B5E3A', fontSize: 26 }} />
+                      </p>
+                      <p className="ant-upload-text" style={{ fontSize: 13, margin: 0 }}>
+                        {uploadingDoc === doc.tipo
+                          ? 'Enviando...'
+                          : doc.url
+                          ? 'Substituir documento'
+                          : 'Clique ou arraste (PDF/Imagem)'}
+                      </p>
+                    </div>
+                  </Upload.Dragger>
+
+                  {doc.url && (
+                    <Button
+                      size="small"
+                      block
+                      icon={<EyeOutlined />}
+                      onClick={() => window.open(doc.url, '_blank')}
+                      style={{ borderColor: '#1B5E3A', color: '#1B5E3A', fontWeight: 600 }}
+                    >
+                      {doc.textoVisualizar}
+                    </Button>
+                  )}
+                </div>
+              ))}
             </div>
           </div>
 

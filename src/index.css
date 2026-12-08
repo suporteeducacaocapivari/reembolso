@@ -258,6 +258,31 @@ h1, h2, h3, h4, .ant-typography h1, .ant-typography h2, .ant-typography h3, .ant
   flex: 1;
 }
 
+.ant-upload-wrapper,
+.ant-upload-wrapper .ant-upload-drag {
+  height: auto !important;
+}
+
+.ant-upload-wrapper .ant-upload-drag .ant-upload-btn {
+  padding: 10px 8px !important;
+}
+
+.semec-upload-card {
+  background: #FFFFFF;
+  border: 1px solid #E6E0D4;
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.semec-upload-card.is-attached {
+  border-color: #1B5E3A;
+  background: #FAFCFA;
+}
+
 @media (max-width: 576px) {
   .semec-page-container {
     padding: 12px 10px 44px;
