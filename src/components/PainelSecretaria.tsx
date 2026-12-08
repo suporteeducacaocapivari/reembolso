@@ -711,7 +711,7 @@ export const PainelSecretaria: React.FC = () => {
       </Sider>
 
       {/* CONTEÚDO */}
-      <Content style={{ padding: '24px 28px', overflowX: 'auto' }}>
+      <Content className="semec-secretaria-content">
         {/* ================= ABA 1: DASHBOARD ================= */}
         {menuSelecionado === 'dashboard' && (
           <div>
@@ -836,6 +836,7 @@ export const PainelSecretaria: React.FC = () => {
                 onChange={(e) => setFiltroStatusRecadastro(e.target.value)}
                 buttonStyle="solid"
                 size="middle"
+                className="semec-radio-wrap"
               >
                 <Radio.Button value="TODOS">Todos ({todosAlunos.length})</Radio.Button>
                 <Radio.Button value="EM_ANALISE">Em Análise ({recadastrosPendentes})</Radio.Button>
@@ -885,6 +886,7 @@ export const PainelSecretaria: React.FC = () => {
                 onChange={(e) => setFiltroStatusProtocolo(e.target.value)}
                 buttonStyle="solid"
                 size="middle"
+                className="semec-radio-wrap"
               >
                 <Radio.Button value="TODOS">Todos ({protocolos.length})</Radio.Button>
                 <Radio.Button value="PENDENTE_ANALISE">A Conferir ({protocolosPendentes})</Radio.Button>
@@ -953,7 +955,7 @@ export const PainelSecretaria: React.FC = () => {
               </Space>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 18, marginBottom: 24 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(250px, 100%), 1fr))', gap: 18, marginBottom: 24 }}>
               <Card className="semec-card semec-card-accent-green">
                 <Statistic
                   title={<span style={{ color: '#59615C', fontSize: 13 }}>Valor Total Homologado para Pagamento</span>}
@@ -1143,7 +1145,7 @@ export const PainelSecretaria: React.FC = () => {
                 </Text>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16, marginBottom: 20 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(250px, 100%), 1fr))', gap: 16, marginBottom: 20 }}>
                 <Alert
                   type={stRec.aberta ? 'success' : 'warning'}
                   showIcon
@@ -1721,7 +1723,7 @@ export const PainelSecretaria: React.FC = () => {
           >
             <Input placeholder="Ex: TransCapivari Fretamento Ltda" />
           </Form.Item>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(190px, 100%), 1fr))', gap: 12 }}>
             <Form.Item
               name="cnpj"
               label="CNPJ"
@@ -1737,7 +1739,7 @@ export const PainelSecretaria: React.FC = () => {
               <Input placeholder="Ex: ARTESP-SP-12345" />
             </Form.Item>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(190px, 100%), 1fr))', gap: 12 }}>
             <Form.Item name="validadeCrc" label="Validade do Certificado (CRC)">
               <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} />
             </Form.Item>
@@ -2013,6 +2015,7 @@ export const PainelSecretaria: React.FC = () => {
                   value={faixaDefinida}
                   onChange={(e) => setFaixaDefinida(e.target.value)}
                   buttonStyle="solid"
+                  className="semec-radio-wrap"
                 >
                   <Radio.Button value="75%">Faixa Regulamentar (75%)</Radio.Button>
                   <Radio.Button value="100%">Faixa Integral (100%)</Radio.Button>
@@ -2102,7 +2105,7 @@ export const PainelSecretaria: React.FC = () => {
         }
       >
         {protocoloEmAnalise && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 24 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: 24 }}>
             {/* COLUNA ESQUERDA: COMPROVANTES */}
             <div style={{ borderRight: '1px solid #E6E0D4', paddingRight: 18 }}>
               <Title level={5} style={{ margin: 0, marginBottom: 12, color: '#1F2421' }}>

@@ -423,7 +423,7 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({
             borderRadius: 6,
             border: '1px solid #E6E0D4',
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
             gap: 14,
           }}
         >
@@ -437,7 +437,7 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({
             <div style={{ fontSize: 12, color: '#59615C' }}>CNPJ: {cupom.cnpjEmissor}</div>
           </div>
 
-          <div style={{ gridColumn: 'span 2' }}>
+          <div>
             <Text type="secondary" style={{ fontSize: 11, display: 'block' }}>
               CÓDIGO DO QR CODE / CHAVE DE ACESSO (44 DÍGITOS)
             </Text>
@@ -745,7 +745,7 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({
           </Text>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))', gap: 12 }}>
           <div>
             <Text strong style={{ color: '#1F2421' }}>Data da Viagem:</Text>
             <DatePicker

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Card,
   Steps,
@@ -12,9 +12,8 @@ import {
   Typography,
   Divider,
   Alert,
-  Space,
   InputNumber,
-  Tabs,
+  Collapse,
   Checkbox,
   Tag,
 } from 'antd';
@@ -94,6 +93,7 @@ export const RecadastroFase1: React.FC = () => {
   const [uploadingDoc, setUploadingDoc] = useState<string | null>(null);
   const [buscandoCep, setBuscandoCep] = useState(false);
   const [avisoCidadeCep, setAvisoCidadeCep] = useState<string | null>(null);
+  const chaveHidratadaRef = useRef<string>('');
 
   const membrosWatch = Form.useWatch('membrosFamilia', form) as MembroFamiliar[] | undefined;
   const nomeWatch = Form.useWatch('nome', form) || alunoAtual.nome;
@@ -106,6 +106,10 @@ export const RecadastroFase1: React.FC = () => {
   const excedeTeto100 = faixaDesejada === '100%' && somaRendaFamiliar > TETO_RENDA_FAIXA_100;
 
   useEffect(() => {
+    const chaveAtual = `${alunoAtual.id}:${alunoAtual.rg ? 'salvo' : 'rascunho'}:${alunoAtual.status}`;
+    if (chaveHidratadaRef.current === chaveAtual) return;
+    chaveHidratadaRef.current = chaveAtual;
+
     form.setFieldsValue({
       tipoSolicitacao: alunoAtual.tipoSolicitacao || 'RECADASTRO',
       nome: alunoAtual.nome,
@@ -258,11 +262,55 @@ export const RecadastroFase1: React.FC = () => {
       return;
     }
 
+    let values: Record<string, unknown>;
+    try {
+      values = await form.validateFields();
+    } catch (validationErr: unknown) {
+      const errObj = validationErr as {
+        errorFields?: Array<{ name?: Array<string | number>; errors?: string[] }>;
+      };
+      const firstError = errObj?.errorFields?.[0];
+      const fieldName = String(firstError?.name?.[0] || '');
+
+      const etapa1Campos = new Set([
+        'tipoSolicitacao',
+        'nome',
+        'rg',
+        'cpf',
+        'email',
+        'telefone',
+        'cep',
+        'endereco',
+        'numero',
+        'bairro',
+        'instituicao',
+        'cidadeInstituicao',
+        'curso',
+      ]);
+      const etapa2Campos = new Set(['banco', 'agencia', 'conta', 'tipoChavePix', 'chavePix']);
+
+      let etapaAlvo = currentStep;
+      if (etapa1Campos.has(fieldName)) etapaAlvo = 0;
+      else if (etapa2Campos.has(fieldName)) etapaAlvo = 1;
+      else if (fieldName === 'membrosFamilia') etapaAlvo = 2;
+
+      if (etapaAlvo !== currentStep) {
+        setCurrentStep(etapaAlvo);
+      }
+
+      const motivoCampo = firstError?.errors?.[0];
+      message.error(
+        motivoCampo
+          ? `Pendência na Etapa ${etapaAlvo + 1}: ${motivoCampo}`
+          : 'Verifique os campos obrigatórios destacados antes de submeter.'
+      );
+      return;
+    }
+
     setSubmetendo(true);
     try {
-      const values = await form.validateFields();
       const res = await atualizarCadastroAluno({
-        ...values,
+        ...(values as Partial<AlunoCadastro>),
         faixaReembolso: faixaDesejada,
         comprovanteResidenciaUrl: docResidenciaUrl,
         comprovanteMatriculaUrl: docMatriculaUrl,
@@ -277,8 +325,10 @@ export const RecadastroFase1: React.FC = () => {
 
       message.success('Requerimento assinado facialmente e submetido com sucesso à SEMEC Capivari!');
       setEnviadoSucesso(true);
-    } catch {
-      message.error('Verifique o preenchimento de todos os requisitos do formulário.');
+    } catch (err: unknown) {
+      message.error(
+        err instanceof Error ? err.message : 'Erro inesperado ao enviar o requerimento.'
+      );
     } finally {
       setSubmetendo(false);
     }
@@ -409,7 +459,7 @@ export const RecadastroFase1: React.FC = () => {
               label="Tipo de Solicitação"
               rules={[{ required: true }]}
             >
-              <Radio.Group buttonStyle="solid">
+              <Radio.Group buttonStyle="solid" className="semec-radio-wrap">
                 <Radio.Button value="CADASTRO">Cadastro (1ª vez)</Radio.Button>
                 <Radio.Button value="RECADASTRO">Recadastro Semestral</Radio.Button>
               </Radio.Group>
@@ -423,7 +473,7 @@ export const RecadastroFase1: React.FC = () => {
               <Input size="large" placeholder="Ex: Maria Eduarda Silva" style={{ borderRadius: 6 }} />
             </Form.Item>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 16 }}>
               <Form.Item
                 name="rg"
                 label="RG nº"
@@ -482,7 +532,7 @@ export const RecadastroFase1: React.FC = () => {
 
             <Divider plain>Endereço Residencial em Capivari/SP</Divider>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))', gap: 16 }}>
               <Form.Item
                 name="cep"
                 label="CEP (busca automática)"
@@ -540,7 +590,7 @@ export const RecadastroFase1: React.FC = () => {
 
             <Divider plain>Dados Acadêmicos</Divider>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 16 }}>
               <Form.Item
                 name="curso"
                 label="Curso"
@@ -577,7 +627,7 @@ export const RecadastroFase1: React.FC = () => {
               style={{ marginBottom: 20, borderRadius: 6, border: '1px solid #E6E0D4', background: '#F9F7F2' }}
             />
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 16 }}>
               <Form.Item
                 name="banco"
                 label="Instituição Financeira"
@@ -605,7 +655,7 @@ export const RecadastroFase1: React.FC = () => {
 
             <Divider plain>Chave PIX do Titular (para conferência e repasse)</Divider>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 16 }}>
               <Form.Item
                 name="tipoChavePix"
                 label="Tipo de Chave PIX"
@@ -637,15 +687,16 @@ export const RecadastroFase1: React.FC = () => {
                 onChange={(e) => setFaixaDesejada(e.target.value)}
                 buttonStyle="solid"
                 size="large"
+                className="semec-radio-wrap"
                 style={{ width: '100%', display: 'flex', gap: 14, flexWrap: 'wrap' }}
               >
-                <Radio.Button value="75%" style={{ flex: 1, minWidth: 220, textAlign: 'center', height: 'auto', padding: 14, borderRadius: 6 }}>
+                <Radio.Button value="75%" style={{ flex: '1 1 220px', minWidth: 'min(200px, 100%)', textAlign: 'center', height: 'auto', padding: 14, borderRadius: 6 }}>
                   <div style={{ fontWeight: 600 }}>Anexo I — Faixa de 75% (Art. 1º)</div>
                   <Text type="secondary" style={{ fontSize: 12 }}>
                     Requerimento padrão + Termo de Ciência
                   </Text>
                 </Radio.Button>
-                <Radio.Button value="100%" style={{ flex: 1, minWidth: 220, textAlign: 'center', height: 'auto', padding: 14, borderRadius: 6 }}>
+                <Radio.Button value="100%" style={{ flex: '1 1 220px', minWidth: 'min(200px, 100%)', textAlign: 'center', height: 'auto', padding: 14, borderRadius: 6 }}>
                   <div style={{ fontWeight: 600 }}>Anexo II + III — Faixa de 100% (Art. 2º)</div>
                   <Text type="secondary" style={{ fontSize: 12 }}>
                     Renda familiar até 2,5 salários-mínimos (R$ {TETO_RENDA_FAIXA_100.toFixed(2)})
@@ -738,7 +789,7 @@ export const RecadastroFase1: React.FC = () => {
               </Card>
             )}
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))', gap: 16 }}>
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <Text strong style={{ color: '#1F2421' }}>1. Comprovante de Endereço *</Text>
@@ -855,32 +906,40 @@ export const RecadastroFase1: React.FC = () => {
               showIcon
               icon={<BookOutlined />}
               message="Etapa 4: Leitura Obrigatória da Legislação Municipal e Assinatura Facial"
-              description="Leia a Lei Municipal nº 5.103/2017 e abra também a aba do Decreto nº 6.892/2019 para liberar o aceite e a assinatura digital por reconhecimento facial."
+              description="Leia a Lei Municipal nº 5.103/2017 e abra também o acordeon do Decreto nº 6.892/2019 abaixo para liberar o aceite e a assinatura digital por reconhecimento facial."
               style={{ marginBottom: 18, borderRadius: 6, border: '1px solid #E6E0D4', background: '#F9F7F2' }}
             />
 
-            <Tabs
-              type="card"
-              style={{ marginBottom: 16 }}
-              onChange={(key) => {
-                if (key === 'decreto') setAbriuDecreto(true);
+            <Collapse
+              defaultActiveKey={['lei']}
+              style={{ marginBottom: 16, background: '#F9F7F2', borderColor: '#E6E0D4', borderRadius: 6 }}
+              onChange={(keys) => {
+                const abertas = Array.isArray(keys) ? keys : [keys];
+                if (abertas.includes('decreto')) setAbriuDecreto(true);
               }}
               items={[
                 {
                   key: 'lei',
-                  label: '1. Lei Municipal nº 5.103/2017',
+                  label: (
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, width: '100%' }}>
+                      <span style={{ fontWeight: 600, color: '#1F2421' }}>
+                        1. Lei Municipal nº 5.103/2017
+                      </span>
+                      <Tag color="success" style={{ margin: 0 }}>Disponível</Tag>
+                    </div>
+                  ),
                   children: (
                     <div
                       style={{
-                        maxHeight: 260,
+                        maxHeight: 240,
                         overflowY: 'auto',
-                        padding: 16,
+                        padding: 12,
                         background: '#FFFFFF',
                         border: '1px solid #E6E0D4',
                         borderRadius: 6,
                         whiteSpace: 'pre-wrap',
                         fontSize: 12.5,
-                        lineHeight: 1.65,
+                        lineHeight: 1.6,
                         color: '#1F2421',
                       }}
                     >
@@ -891,23 +950,29 @@ export const RecadastroFase1: React.FC = () => {
                 {
                   key: 'decreto',
                   label: (
-                    <span>
-                      2. Decreto Municipal nº 6.892/2019{' '}
-                      {abriuDecreto ? <Tag color="success" style={{ marginLeft: 4 }}>Lido</Tag> : <Tag color="warning" style={{ marginLeft: 4 }}>Abrir</Tag>}
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, width: '100%' }}>
+                      <span style={{ fontWeight: 600, color: '#1F2421' }}>
+                        2. Decreto Municipal nº 6.892/2019
+                      </span>
+                      {abriuDecreto ? (
+                        <Tag color="success" style={{ margin: 0 }}>Lido</Tag>
+                      ) : (
+                        <Tag color="warning" style={{ margin: 0 }}>Toque para abrir</Tag>
+                      )}
+                    </div>
                   ),
                   children: (
                     <div
                       style={{
-                        maxHeight: 260,
+                        maxHeight: 240,
                         overflowY: 'auto',
-                        padding: 16,
+                        padding: 12,
                         background: '#FFFFFF',
                         border: '1px solid #E6E0D4',
                         borderRadius: 6,
                         whiteSpace: 'pre-wrap',
                         fontSize: 12.5,
-                        lineHeight: 1.65,
+                        lineHeight: 1.6,
                         color: '#1F2421',
                       }}
                     >
@@ -940,7 +1005,7 @@ export const RecadastroFase1: React.FC = () => {
               </Checkbox>
               {!abriuDecreto && (
                 <div style={{ fontSize: 12, color: '#C99B53', marginTop: 6, marginLeft: 24 }}>
-                  Clique na aba &quot;2. Decreto Municipal nº 6.892/2019&quot; acima para habilitar a confirmação.
+                  Toque no acordeon &quot;2. Decreto Municipal nº 6.892/2019&quot; acima para habilitar a confirmação.
                 </div>
               )}
             </div>
@@ -982,14 +1047,14 @@ export const RecadastroFase1: React.FC = () => {
 
           {/* BOTÕES DE NAVEGAÇÃO */}
           <Divider style={{ margin: '24px 0 16px' }} />
-          <Space style={{ width: '100%', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <div className="semec-form-actions">
             {currentStep > 0 ? (
               <Button size="large" icon={<ArrowLeftOutlined />} onClick={handlePrev} style={{ borderRadius: 6 }}>
                 Retornar
               </Button>
-            ) : <span />}
+            ) : <span className="semec-form-spacer" />}
 
-            <Space>
+            <div className="semec-form-actions-right">
               {currentStep === 3 && alunoAtual.status === 'APROVADO' && (
                 <Button
                   size="large"
@@ -1016,11 +1081,11 @@ export const RecadastroFase1: React.FC = () => {
                   icon={<CheckCircleOutlined />}
                   onClick={handleFinalizar}
                 >
-                  Submeter Requerimento Assinado à SEMEC
+                  Submeter Requerimento à SEMEC
                 </Button>
               )}
-            </Space>
-          </Space>
+            </div>
+          </div>
         </Form>
       )}
         </>

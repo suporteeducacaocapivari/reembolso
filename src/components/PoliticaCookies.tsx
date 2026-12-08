@@ -200,8 +200,8 @@ export const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({ onOpen
         flexWrap: 'wrap',
       }}
     >
-      <div style={{ flex: '1 1 420px', fontSize: 12.5, color: '#2F3632', lineHeight: 1.5 }}>
-        <Space size={6} style={{ marginBottom: 2 }}>
+      <div style={{ flex: '1 1 260px', fontSize: 12.5, color: '#2F3632', lineHeight: 1.5 }}>
+        <Space size={6} wrap style={{ marginBottom: 2 }}>
           <InfoCircleOutlined style={{ color: '#1B5E3A' }} />
           <Text strong style={{ color: '#1F2421', fontSize: 13 }}>
             Uso de Cookies Essenciais (LGPD)

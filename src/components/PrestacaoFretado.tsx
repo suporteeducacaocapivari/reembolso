@@ -282,7 +282,7 @@ export const PrestacaoFretado: React.FC<Props> = ({
           />
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 28 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: 24 }}>
           {/* COLUNA ESQUERDA: DOCUMENTO & EXTRAÇÃO */}
           <div>
             <Text strong style={{ color: '#1F2421' }}>1. Documento Fiscal (PDF ou Imagem)</Text>
@@ -432,7 +432,7 @@ export const PrestacaoFretado: React.FC<Props> = ({
                 <Input placeholder="Ex: TransCapivari Fretamento Ltda" style={{ borderRadius: 6 }} />
               </Form.Item>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 14 }}>
                 <Form.Item
                   name="numero"
                   label="Número do Documento (NF)"

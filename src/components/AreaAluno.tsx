@@ -3,7 +3,6 @@ import {
   Card,
   Tag,
   Alert,
-  Tabs,
   Select,
   Typography,
   Space,
@@ -230,7 +229,7 @@ export const AreaAluno: React.FC = () => {
     : 'semec-card semec-card-accent-gold';
 
   return (
-    <div style={{ maxWidth: 960, margin: '0 auto', padding: '24px 16px 60px' }}>
+    <div className="semec-page-container">
       {/* SIMULADOR DE ALUNO — EXCLUSIVO PARA PERFIL DEV */}
       {isDev && todosAlunos.length > 0 && (
         <Card
@@ -253,7 +252,7 @@ export const AreaAluno: React.FC = () => {
                 const alvo = todosAlunos.find((a) => a.id === val);
                 navegarParaAba(alvo?.status === 'APROVADO' ? 'prestacao' : 'recadastro');
               }}
-              style={{ width: 380, maxWidth: '100%' }}
+              style={{ width: '100%', maxWidth: 380 }}
               size="middle"
             >
               {todosAlunos.map((a) => (
@@ -350,307 +349,316 @@ export const AreaAluno: React.FC = () => {
         )}
       </Card>
 
-      {/* ABAS PRINCIPAIS */}
-      <Tabs
-        activeKey={abaAtiva}
-        onChange={navegarParaAba}
-        size="large"
-        items={[
-          {
-            key: 'recadastro',
-            label: (
-              <span style={{ fontWeight: 600 }}>
-                <IdcardOutlined /> Fase 1: Recadastro (Anexo I/II)
-              </span>
-            ),
-            children: <RecadastroFase1 />,
-          },
-          {
-            key: 'prestacao',
-            label: (
-              <span style={{ fontWeight: 600 }}>
-                <DollarCircleOutlined /> Fase 2: Prestação de Contas Mensal{' '}
-                {!isAprovado && <LockOutlined style={{ color: '#A83A28', marginLeft: 4 }} />}
-              </span>
-            ),
-            children: !isAprovado ? (
-              <Card
-                className="semec-card"
-                style={{
-                  textAlign: 'center',
-                  padding: '48px 24px',
-                }}
-              >
-                <div style={{ maxWidth: 520, margin: '0 auto' }}>
-                  <LockOutlined style={{ fontSize: 44, color: '#C99B53', marginBottom: 16 }} />
-                  <Title level={4}>Prestação de Contas Indisponível</Title>
-                  <Paragraph type="secondary" style={{ lineHeight: 1.6 }}>
-                    Nos termos da legislação municipal de transporte universitário, o envio de comprovantes de despesa (notas fiscais ou cupons) exige prévia homologação do recadastro semestral.
-                  </Paragraph>
-                  <Alert
-                    type="info"
-                    message={
-                      <span>
-                        Situação atual do estudante: <strong>{alunoAtual.status}</strong>.
-                      </span>
-                    }
-                    description="Após a homologação do seu recadastro pela equipe técnica da SEMEC, este módulo será liberado automaticamente."
-                    style={{ marginTop: 16, border: '1px solid #E6E0D4', background: '#F9F7F2' }}
-                  />
-                </div>
-              </Card>
-            ) : (
-              <div>
-                {/* SELETOR DE MÊS DINÂMICO E MODALIDADE */}
-                <Card
-                  className="semec-card"
-                  size="small"
-                  style={{
-                    marginBottom: 20,
-                  }}
+      {/* SELETOR DE FASES 100% VISÍVEL NO DESKTOP E CELULAR */}
+      <div className="semec-phase-switcher" role="tablist" aria-label="Fases do Transporte Escolar">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={abaAtiva === 'recadastro'}
+          className={`semec-phase-btn ${abaAtiva === 'recadastro' ? 'is-active' : ''}`}
+          onClick={() => navegarParaAba('recadastro')}
+        >
+          <span className="semec-phase-title">
+            <IdcardOutlined /> Fase 1: Recadastro
+          </span>
+          <span className="semec-phase-sub">Requerimento Anexo I / II</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={abaAtiva === 'prestacao'}
+          className={`semec-phase-btn ${abaAtiva === 'prestacao' ? 'is-active' : ''}`}
+          onClick={() => navegarParaAba('prestacao')}
+        >
+          <span className="semec-phase-title">
+            <DollarCircleOutlined /> Fase 2: Prestação Mensal{' '}
+            {!isAprovado && <LockOutlined style={{ color: '#A83A28' }} />}
+          </span>
+          <span className="semec-phase-sub">
+            {isAprovado ? 'Notas Fiscais e Cupons' : 'Liberada após deferimento'}
+          </span>
+        </button>
+      </div>
+
+      {abaAtiva === 'recadastro' ? (
+        <RecadastroFase1 />
+      ) : !isAprovado ? (
+        <Card
+          className="semec-card"
+          style={{
+            textAlign: 'center',
+            padding: '32px 16px',
+          }}
+        >
+          <div style={{ maxWidth: 520, margin: '0 auto' }}>
+            <LockOutlined style={{ fontSize: 44, color: '#C99B53', marginBottom: 16 }} />
+            <Title level={4}>Prestação de Contas Indisponível</Title>
+            <Paragraph type="secondary" style={{ lineHeight: 1.6 }}>
+              Nos termos da legislação municipal de transporte universitário, o envio de comprovantes de despesa (notas fiscais ou cupons) exige prévia homologação do recadastro semestral.
+            </Paragraph>
+            <Alert
+              type="info"
+              message={
+                <span>
+                  Situação atual do estudante: <strong>{alunoAtual.status}</strong>.
+                </span>
+              }
+              description="Após a homologação do seu recadastro pela equipe técnica da SEMEC, este módulo será liberado automaticamente."
+              style={{ marginTop: 16, border: '1px solid #E6E0D4', background: '#F9F7F2' }}
+            />
+          </div>
+        </Card>
+      ) : (
+        <div>
+          {/* SELETOR DE MÊS DINÂMICO E MODALIDADE */}
+          <Card
+            className="semec-card"
+            size="small"
+            style={{
+              marginBottom: 20,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14, padding: '4px 0' }}>
+              <Space wrap size="small" style={{ width: '100%', maxWidth: 340 }}>
+                <Text strong style={{ color: '#1F2421' }}>Mês de Referência:</Text>
+                <Select
+                  value={mesReferencia}
+                  onChange={setMesReferencia}
+                  style={{ width: 200, maxWidth: '100%' }}
+                  size="middle"
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16, padding: '4px 0' }}>
-                    <Space wrap size="middle">
-                      <Text strong style={{ color: '#1F2421' }}>Mês de Referência:</Text>
-                      <Select
-                        value={mesReferencia}
-                        onChange={setMesReferencia}
-                        style={{ width: 200 }}
-                        size="middle"
-                      >
-                        {opcoesMeses.map((op) => (
-                          <Option key={op.value} value={op.value}>
-                            {op.label}
-                          </Option>
-                        ))}
-                      </Select>
-                    </Space>
+                  {opcoesMeses.map((op) => (
+                    <Option key={op.value} value={op.value}>
+                      {op.label}
+                    </Option>
+                  ))}
+                </Select>
+              </Space>
 
-                    <Space wrap size="middle">
-                      <Text strong style={{ color: '#1F2421' }}>Modalidade:</Text>
-                      <Radio.Group
-                        value={tipoTransporte}
-                        onChange={(e) => setTipoTransporte(e.target.value)}
-                        buttonStyle="solid"
-                      >
-                        <Radio.Button value="FRETADO">
-                          <CarOutlined /> Transporte Fretado (NF)
-                        </Radio.Button>
-                        <Radio.Button value="LINHA_CIRCULAR">
-                          Linha Regular (Cupons Fiscais)
-                        </Radio.Button>
-                      </Radio.Group>
-                    </Space>
-                  </div>
-                </Card>
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <Text strong style={{ color: '#1F2421' }}>Modalidade:</Text>
+                <Radio.Group
+                  value={tipoTransporte}
+                  onChange={(e) => setTipoTransporte(e.target.value)}
+                  buttonStyle="solid"
+                  className="semec-radio-wrap"
+                >
+                  <Radio.Button value="FRETADO">
+                    <CarOutlined /> Transporte Fretado (NF)
+                  </Radio.Button>
+                  <Radio.Button value="LINHA_CIRCULAR">
+                    Linha Regular (Cupons)
+                  </Radio.Button>
+                </Radio.Group>
+              </div>
+            </div>
+          </Card>
 
-                {/* AVISO DE JANELA DE ENVIO MENSAL (CONTROLADA PELA SEMEC) */}
-                <Alert
-                  type={janelaPrestacao.aberta ? 'info' : 'error'}
-                  showIcon
-                  message={
-                    janelaPrestacao.aberta
-                      ? janelaMesEspecifica
-                        ? `Período de envio para ${formatarMesReferencia(mesReferencia)} aberto: ${dayjs(janelaMesEspecifica.dataInicio).format('DD/MM/YYYY')} a ${dayjs(janelaMesEspecifica.dataFim).format('DD/MM/YYYY')}`
-                        : `Período de envio mensal aberto (dia ${configPrazos.prestacaoDiaInicio} ao dia ${configPrazos.prestacaoDiaLimite} de cada mês)`
-                      : 'Envio de Comprovantes Mensais Fora do Prazo'
-                  }
-                  description={!janelaPrestacao.aberta ? janelaPrestacao.motivo : undefined}
-                  style={{ marginBottom: 16, borderRadius: 6 }}
-                />
+          {/* AVISO DE JANELA DE ENVIO MENSAL (CONTROLADA PELA SEMEC) */}
+          <Alert
+            type={janelaPrestacao.aberta ? 'info' : 'error'}
+            showIcon
+            message={
+              janelaPrestacao.aberta
+                ? janelaMesEspecifica
+                  ? `Período de envio para ${formatarMesReferencia(mesReferencia)} aberto: ${dayjs(janelaMesEspecifica.dataInicio).format('DD/MM/YYYY')} a ${dayjs(janelaMesEspecifica.dataFim).format('DD/MM/YYYY')}`
+                  : `Período de envio mensal aberto (dia ${configPrazos.prestacaoDiaInicio} ao dia ${configPrazos.prestacaoDiaLimite} de cada mês)`
+                : 'Envio de Comprovantes Mensais Fora do Prazo'
+            }
+            description={!janelaPrestacao.aberta ? janelaPrestacao.motivo : undefined}
+            style={{ marginBottom: 16, borderRadius: 6 }}
+          />
 
-                {/* FORMULÁRIO ESPECÍFICO */}
-                {tipoTransporte === 'FRETADO' ? (
-                  <PrestacaoFretado
-                    mesReferencia={mesReferencia}
-                    mesFechado={isMesAtualFechado || !janelaPrestacao.aberta}
-                    motivoBloqueio={!janelaPrestacao.aberta ? janelaPrestacao.motivo : undefined}
-                  />
-                ) : (
-                  <PrestacaoLinhaCircular
-                    mesReferencia={mesReferencia}
-                    prazoBloqueado={!janelaPrestacao.aberta}
-                    motivoBloqueio={!janelaPrestacao.aberta ? janelaPrestacao.motivo : undefined}
-                  />
-                )}
+          {/* FORMULÁRIO ESPECÍFICO */}
+          {tipoTransporte === 'FRETADO' ? (
+            <PrestacaoFretado
+              mesReferencia={mesReferencia}
+              mesFechado={isMesAtualFechado || !janelaPrestacao.aberta}
+              motivoBloqueio={!janelaPrestacao.aberta ? janelaPrestacao.motivo : undefined}
+            />
+          ) : (
+            <PrestacaoLinhaCircular
+              mesReferencia={mesReferencia}
+              prazoBloqueado={!janelaPrestacao.aberta}
+              motivoBloqueio={!janelaPrestacao.aberta ? janelaPrestacao.motivo : undefined}
+            />
+          )}
 
-                {/* HISTÓRICO DE PROTOCOLOS RECENTES */}
-                {meusProtocolos.length > 0 && (() => {
-                  const protocolosDoMesAtual = meusProtocolos.filter((p) => p.mesReferencia === mesReferencia);
-                  const somaTotalMes = protocolosDoMesAtual.reduce((acc, p) => acc + p.valorTotalComprovado, 0);
-                  const somaReembolsoMes = protocolosDoMesAtual.reduce((acc, p) => acc + p.valorReembolsoEstimado, 0);
+          {/* HISTÓRICO DE PROTOCOLOS RECENTES */}
+          {meusProtocolos.length > 0 && (() => {
+            const protocolosDoMesAtual = meusProtocolos.filter((p) => p.mesReferencia === mesReferencia);
+            const somaTotalMes = protocolosDoMesAtual.reduce((acc, p) => acc + p.valorTotalComprovado, 0);
+            const somaReembolsoMes = protocolosDoMesAtual.reduce((acc, p) => acc + p.valorReembolsoEstimado, 0);
 
-                  const handleGerarAnexoConsolidado = () => {
-                    if (protocolosDoMesAtual.length === 0) return;
-                    const base = protocolosDoMesAtual[0];
-                    const consolidado = {
-                      ...base,
-                      nfNumero:
-                        protocolosDoMesAtual.length > 1
-                          ? `Lote Consolidado (${protocolosDoMesAtual.length} docs)`
-                          : base.nfNumero,
-                      valorTotalComprovado: somaTotalMes,
-                      valorIndividualNf: somaTotalMes,
-                      valorReembolsoEstimado: somaReembolsoMes,
-                    };
-                    gerarPdfAnexoIV(consolidado, alunoAtual)
-                      .then(() => message.success('Anexo IV consolidado do mês gerado com sucesso!'))
-                      .catch(() => message.error('Erro ao gerar o PDF do Anexo IV.'));
-                  };
+            const handleGerarAnexoConsolidado = () => {
+              if (protocolosDoMesAtual.length === 0) return;
+              const base = protocolosDoMesAtual[0];
+              const consolidado = {
+                ...base,
+                nfNumero:
+                  protocolosDoMesAtual.length > 1
+                    ? `Lote Consolidado (${protocolosDoMesAtual.length} docs)`
+                    : base.nfNumero,
+                valorTotalComprovado: somaTotalMes,
+                valorIndividualNf: somaTotalMes,
+                valorReembolsoEstimado: somaReembolsoMes,
+              };
+              gerarPdfAnexoIV(consolidado, alunoAtual)
+                .then(() => message.success('Anexo IV consolidado do mês gerado com sucesso!'))
+                .catch(() => message.error('Erro ao gerar o PDF do Anexo IV.'));
+            };
 
-                  return (
-                    <Card
-                      title={
-                        <span style={{ fontFamily: "'Merriweather', serif", fontWeight: 700, fontSize: 15 }}>
-                          Protocolos Submetidos pelo Estudante
-                        </span>
-                      }
-                      className="semec-card"
-                      size="small"
-                      style={{ marginTop: 24 }}
+            return (
+              <Card
+                title={
+                  <span style={{ fontFamily: "'Merriweather', serif", fontWeight: 700, fontSize: 15 }}>
+                    Protocolos Submetidos pelo Estudante
+                  </span>
+                }
+                className="semec-card"
+                size="small"
+                style={{ marginTop: 24 }}
+              >
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {meusProtocolos.map((p) => (
+                    <div
+                      key={p.id}
+                      style={{
+                        padding: '12px 14px',
+                        background: '#F9F7F2',
+                        borderRadius: 6,
+                        border: '1px solid #E6E0D4',
+                      }}
                     >
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                        {meusProtocolos.map((p) => (
-                          <div
-                            key={p.id}
-                            style={{
-                              padding: '12px 16px',
-                              background: '#F9F7F2',
-                              borderRadius: 6,
-                              border: '1px solid #E6E0D4',
-                            }}
-                          >
-                            <div
-                              style={{
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                flexWrap: 'wrap',
-                                gap: 8,
-                              }}
-                            >
-                              <div>
-                                <Text strong style={{ color: '#1B5E3A', fontFamily: 'monospace' }}>
-                                  {p.codigoHash}
-                                </Text>{' '}
-                                <Tag style={{ background: '#FFFFFF', borderColor: '#E6E0D4' }}>
-                                  {formatarMesReferencia(p.mesReferencia)}
-                                </Tag>
-                                <Tag style={{ background: '#E8F5E9', color: '#1B5E3A', borderColor: '#C8E6C9' }}>
-                                  {p.tipoTransporte === 'FRETADO' ? 'Fretado' : 'Circular'}
-                                </Tag>
-                                <div style={{ fontSize: 12, color: '#59615C', marginTop: 4 }}>
-                                  Comprovado: R$ {p.valorTotalComprovado.toFixed(2)} • Reembolso Estimado: R${' '}
-                                  {p.valorReembolsoEstimado.toFixed(2)}
-                                </div>
-                              </div>
-                              <Space>
-                                {p.status === 'APROVADO_PAGAMENTO' && (
-                                  <Tag color="success">Autorizado para Pagamento</Tag>
-                                )}
-                                {p.status === 'PENDENTE_ANALISE' && (
-                                  <Tag style={{ backgroundColor: '#FFF8E1', color: '#C99B53', borderColor: '#FFE082' }}>
-                                    Em Auditoria
-                                  </Tag>
-                                )}
-                                {p.status === 'PENDENTE_CORRECAO' && (
-                                  <Tag color="warning">Pendência Registrada</Tag>
-                                )}
-                                {p.status === 'REPROVADO' && <Tag color="error">Indeferido</Tag>}
-                              </Space>
-                            </div>
-
-                            {(p.status === 'PENDENTE_CORRECAO' || p.status === 'REPROVADO') && p.motivoPendencia && (
-                              <Alert
-                                type={p.status === 'REPROVADO' ? 'error' : 'warning'}
-                                showIcon
-                                message={
-                                  <span style={{ fontSize: 12 }}>
-                                    <strong>Parecer SEMEC:</strong> {p.motivoPendencia}
-                                  </span>
-                                }
-                                style={{ marginTop: 10, padding: '6px 12px', borderRadius: 4 }}
-                              />
-                            )}
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: 8,
+                        }}
+                      >
+                        <div>
+                          <Text strong style={{ color: '#1B5E3A', fontFamily: 'monospace' }}>
+                            {p.codigoHash}
+                          </Text>{' '}
+                          <Tag style={{ background: '#FFFFFF', borderColor: '#E6E0D4' }}>
+                            {formatarMesReferencia(p.mesReferencia)}
+                          </Tag>
+                          <Tag style={{ background: '#E8F5E9', color: '#1B5E3A', borderColor: '#C8E6C9' }}>
+                            {p.tipoTransporte === 'FRETADO' ? 'Fretado' : 'Circular'}
+                          </Tag>
+                          <div style={{ fontSize: 12, color: '#59615C', marginTop: 4 }}>
+                            Comprovado: R$ {p.valorTotalComprovado.toFixed(2)} • Reembolso Estimado: R${' '}
+                            {p.valorReembolsoEstimado.toFixed(2)}
                           </div>
-                        ))}
+                        </div>
+                        <Space wrap>
+                          {p.status === 'APROVADO_PAGAMENTO' && (
+                            <Tag color="success">Autorizado para Pagamento</Tag>
+                          )}
+                          {p.status === 'PENDENTE_ANALISE' && (
+                            <Tag style={{ backgroundColor: '#FFF8E1', color: '#C99B53', borderColor: '#FFE082' }}>
+                              Em Auditoria
+                            </Tag>
+                          )}
+                          {p.status === 'PENDENTE_CORRECAO' && (
+                            <Tag color="warning">Pendência Registrada</Tag>
+                          )}
+                          {p.status === 'REPROVADO' && <Tag color="error">Indeferido</Tag>}
+                        </Space>
                       </div>
 
-                      {protocolosDoMesAtual.length > 0 && (
-                        <>
-                          <Divider style={{ margin: '16px 0 12px' }} />
-                          <div
-                            style={{
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              alignItems: 'center',
-                              flexWrap: 'wrap',
-                              gap: 12,
-                              background: '#FFFFFF',
-                              padding: '12px 14px',
-                              borderRadius: 6,
-                              border: '1px solid #E6E0D4',
-                            }}
-                          >
-                            <div style={{ fontSize: 13 }}>
-                              <Text strong style={{ color: '#1F2421' }}>
-                                Fechamento de {formatarMesReferencia(mesReferencia)}:
-                              </Text>{' '}
-                              <Text type="secondary">
-                                {protocolosDoMesAtual.length} protocolo(s) • Total:{' '}
-                                <strong style={{ color: '#1B5E3A' }}>R$ {somaTotalMes.toFixed(2)}</strong>
-                              </Text>
-                            </div>
-
-                            <Space wrap>
-                              {!isMesAtualFechado ? (
-                                <Button
-                                  type="primary"
-                                  icon={<CalculatorOutlined />}
-                                  style={{ background: '#1B5E3A', borderColor: '#1B5E3A', fontWeight: 600 }}
-                                  onClick={() =>
-                                    confirmarFechamentoMesConsolidado(
-                                      protocolosDoMesAtual,
-                                      somaTotalMes,
-                                      somaReembolsoMes
-                                    )
-                                  }
-                                >
-                                  Fechar Mês e Gerar Cálculo ({mesReferencia})
-                                </Button>
-                              ) : (
-                                <>
-                                  <Tag color="success" icon={<LockOutlined />} style={{ margin: 0, padding: '4px 10px' }}>
-                                    Mês {mesReferencia} Fechado
-                                  </Tag>
-                                  {protocolosDoMesAtual.every((p) => p.status === 'APROVADO_PAGAMENTO') ? (
-                                    <Button
-                                      type="primary"
-                                      icon={<FilePdfOutlined />}
-                                      style={{ background: '#1B5E3A', borderColor: '#1B5E3A', fontWeight: 600 }}
-                                      onClick={handleGerarAnexoConsolidado}
-                                    >
-                                      Gerar Anexo IV Consolidado (PDF)
-                                    </Button>
-                                  ) : (
-                                    <Tag color="processing" style={{ margin: 0, padding: '4px 10px' }}>
-                                      Aguardando deferimento da SEMEC para liberar Anexo IV
-                                    </Tag>
-                                  )}
-                                </>
-                              )}
-                            </Space>
-                          </div>
-                        </>
+                      {(p.status === 'PENDENTE_CORRECAO' || p.status === 'REPROVADO') && p.motivoPendencia && (
+                        <Alert
+                          type={p.status === 'REPROVADO' ? 'error' : 'warning'}
+                          showIcon
+                          message={
+                            <span style={{ fontSize: 12 }}>
+                              <strong>Parecer SEMEC:</strong> {p.motivoPendencia}
+                            </span>
+                          }
+                          style={{ marginTop: 10, padding: '6px 12px', borderRadius: 4 }}
+                        />
                       )}
-                    </Card>
-                  );
-                })()}
-              </div>
-            ),
-          },
-        ]}
-      />
+                    </div>
+                  ))}
+                </div>
+
+                {protocolosDoMesAtual.length > 0 && (
+                  <>
+                    <Divider style={{ margin: '16px 0 12px' }} />
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: 12,
+                        background: '#FFFFFF',
+                        padding: '12px 14px',
+                        borderRadius: 6,
+                        border: '1px solid #E6E0D4',
+                      }}
+                    >
+                      <div style={{ fontSize: 13 }}>
+                        <Text strong style={{ color: '#1F2421' }}>
+                          Fechamento de {formatarMesReferencia(mesReferencia)}:
+                        </Text>{' '}
+                        <Text type="secondary">
+                          {protocolosDoMesAtual.length} protocolo(s) • Total:{' '}
+                          <strong style={{ color: '#1B5E3A' }}>R$ {somaTotalMes.toFixed(2)}</strong>
+                        </Text>
+                      </div>
+
+                      <Space wrap>
+                        {!isMesAtualFechado ? (
+                          <Button
+                            type="primary"
+                            icon={<CalculatorOutlined />}
+                            style={{ background: '#1B5E3A', borderColor: '#1B5E3A', fontWeight: 600 }}
+                            onClick={() =>
+                              confirmarFechamentoMesConsolidado(
+                                protocolosDoMesAtual,
+                                somaTotalMes,
+                                somaReembolsoMes
+                              )
+                            }
+                          >
+                            Fechar Mês e Gerar Cálculo ({mesReferencia})
+                          </Button>
+                        ) : (
+                          <>
+                            <Tag color="success" icon={<LockOutlined />} style={{ margin: 0, padding: '4px 10px' }}>
+                              Mês {mesReferencia} Fechado
+                            </Tag>
+                            {protocolosDoMesAtual.every((p) => p.status === 'APROVADO_PAGAMENTO') ? (
+                              <Button
+                                type="primary"
+                                icon={<FilePdfOutlined />}
+                                style={{ background: '#1B5E3A', borderColor: '#1B5E3A', fontWeight: 600 }}
+                                onClick={handleGerarAnexoConsolidado}
+                              >
+                                Gerar Anexo IV Consolidado (PDF)
+                              </Button>
+                            ) : (
+                              <Tag color="processing" style={{ margin: 0, padding: '4px 10px' }}>
+                                Aguardando deferimento da SEMEC para liberar Anexo IV
+                              </Tag>
+                            )}
+                          </>
+                        )}
+                      </Space>
+                    </div>
+                  </>
+                )}
+              </Card>
+            );
+          })()}
+        </div>
+      )}
     </div>
   );
 };

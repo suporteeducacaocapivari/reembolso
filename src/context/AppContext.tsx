@@ -242,9 +242,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // Sincronização com o Banco de Dados ao autenticar
+  // Sincronização com o Banco de Dados ao autenticar (não dispara ao atualizar apenas foto/nome no perfil)
+  const authUserId = user?.id;
+  const authUserRole = user?.role;
+  const authUserEmail = user?.email;
+  const authUserNome = user?.nome;
+  const authUserCpf = user?.cpf;
+
   useEffect(() => {
-    if (!isSupabaseConfigured || !user) return;
+    if (!isSupabaseConfigured || !authUserId || !authUserRole) return;
     let ativo = true;
 
     (async () => {
@@ -253,7 +259,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         carregarProtocolosDb(),
         carregarEmpresasDb(),
         carregarConfigPrazosDb(),
-        user.role === 'ADMIN' || user.role === 'DEV'
+        authUserRole === 'ADMIN' || authUserRole === 'DEV'
           ? carregarAuditoriaSistemaDb()
           : Promise.resolve(null),
       ]);
@@ -261,7 +267,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (alunosDb) {
         setTodosAlunos(alunosDb);
-        if (user.role === 'DEV' && alunosDb.length > 0) {
+        if (authUserRole === 'DEV' && alunosDb.length > 0) {
           setAlunoAtualId((prev) => prev || alunosDb[0].id);
         }
       }
@@ -292,26 +298,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       ativo = false;
     };
-  }, [user]);
+  }, [authUserId, authUserRole]);
 
   // Resolve o aluno ativo respeitando rigorosamente o isolamento de perfis
   const alunoAtual: AlunoCadastro = useMemo(() => {
-    if (user && user.role === 'ALUNO') {
+    if (authUserId && authUserRole === 'ALUNO') {
       const meuRegistro = todosAlunos.find(
         (a) =>
-          (a.userId && a.userId === user.id) ||
-          a.id === user.id ||
-          (a.email && a.email.toLowerCase() === user.email.toLowerCase())
+          (a.userId && a.userId === authUserId) ||
+          a.id === authUserId ||
+          (a.email && authUserEmail && a.email.toLowerCase() === authUserEmail.toLowerCase())
       );
-      return meuRegistro || criarAlunoInicialParaUsuario(user);
+      return (
+        meuRegistro ||
+        criarAlunoInicialParaUsuario({
+          id: authUserId,
+          nome: authUserNome || 'Estudante',
+          email: authUserEmail || '',
+          cpf: authUserCpf,
+        })
+      );
     }
 
     const selecionado = todosAlunos.find((a) => a.id === alunoAtualId);
     if (selecionado) return selecionado;
     if (todosAlunos.length > 0) return todosAlunos[0];
-    if (user) return criarAlunoInicialParaUsuario(user);
+    if (authUserId) {
+      return criarAlunoInicialParaUsuario({
+        id: authUserId,
+        nome: authUserNome || 'Estudante',
+        email: authUserEmail || '',
+        cpf: authUserCpf,
+      });
+    }
     return ALUNOS_MOCK[0];
-  }, [user, todosAlunos, alunoAtualId]);
+  }, [authUserId, authUserRole, authUserEmail, authUserNome, authUserCpf, todosAlunos, alunoAtualId]);
 
   // Trava antifraude global: chaves de 44 dígitos de Cupons + Notas Fiscais (Fretado) + Rascunhos
   const todasChavesUsadas = useMemo(() => {
