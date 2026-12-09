@@ -28,6 +28,59 @@ export async function consultarRazaoSocialPorCnpj(cnpj: string): Promise<string>
   }
 }
 
+function ehPdf(file: File): boolean {
+  return file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
+}
+
+function ehImagem(file: File): boolean {
+  if (file.type.startsWith('image/')) return true;
+  // Alguns celulares/navegadores enviam arquivos sem MIME type (type === '')
+  return !file.type && /\.(jpe?g|png|webp|bmp|gif|jfif)$/i.test(file.name || '');
+}
+
+/**
+ * Converte a 1ª página de um PDF (DANFE / NFC-e / BP-e) em imagem PNG de alta resolução,
+ * para que o mesmo motor de leitura de QR Code + OCR possa processá-la.
+ */
+async function converterPdfParaImagem(file: File): Promise<File | null> {
+  try {
+    const pdfjs = await import('pdfjs-dist');
+    const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+    pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+
+    const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    const page = await pdf.getPage(1);
+    const base = page.getViewport({ scale: 1 });
+    const scale = Math.min(4, 2600 / Math.max(base.width, base.height));
+    const viewport = page.getViewport({ scale });
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(viewport.width);
+    canvas.height = Math.round(viewport.height);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport, canvas } as any).promise;
+
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob((b) => r(b), 'image/png'));
+    if (!blob) return null;
+    return new File([blob], (file.name || 'nota').replace(/\.pdf$/i, '') + '.png', { type: 'image/png' });
+  } catch (err) {
+    console.warn('Falha ao converter PDF em imagem:', err);
+    return null;
+  }
+}
+
+/** Normaliza o arquivo enviado: PDF vira PNG; imagem sem MIME recebe o tipo correto. */
+async function prepararArquivoParaLeitura(file: File): Promise<File | null> {
+  if (ehPdf(file)) return converterPdfParaImagem(file);
+  if (ehImagem(file)) {
+    return file.type ? file : new File([file], file.name, { type: 'image/jpeg' });
+  }
+  return null;
+}
+
 function carregarImagemDeFile(file: File): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
@@ -148,8 +201,9 @@ function aplicarThresholdAdaptativoLocal(src: ImageData, sensibilidade = 0.12): 
 /**
  * Lê QR Code Fiscal combinando zxing-wasm (C++ WebAssembly), BarcodeDetector e jsQR multi-região.
  */
-export async function lerQrCodeDeArquivoImagem(file: File): Promise<DadosQrCodeFiscal | null> {
-  if (!file.type.startsWith('image/')) return null;
+export async function lerQrCodeDeArquivoImagem(arquivoOriginal: File): Promise<DadosQrCodeFiscal | null> {
+  const file = await prepararArquivoParaLeitura(arquivoOriginal);
+  if (!file) return null;
 
   try {
     const buf = new Uint8Array(await file.arrayBuffer());
@@ -488,9 +542,10 @@ export function parseTextoOcrFiscal(texto: string, anoMesQr?: string) {
  * 4) Consulta automaticamente a Razão Social oficial na Receita Federal (BrasilAPI)
  */
 export async function extrairDadosLocaisReais(
-  file: File,
+  arquivoOriginal: File,
   tipoEsperado: 'NF' | 'CUPOM_FISCAL' = 'NF'
 ): Promise<DocumentoExtraidoGemini> {
+  const file = (await prepararArquivoParaLeitura(arquivoOriginal)) || arquivoOriginal;
   let dadosChave: DadosQrCodeFiscal | null = file.type.startsWith('image/')
     ? await lerQrCodeDeArquivoImagem(file)
     : null;

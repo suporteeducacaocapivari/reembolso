@@ -539,7 +539,7 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({
             <Upload
               beforeUpload={handleUploadCupom}
               showUploadList={false}
-              accept="image/*"
+              accept="image/*,.pdf,application/pdf"
               multiple
               disabled={mesBloqueado}
             >

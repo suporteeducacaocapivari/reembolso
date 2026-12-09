@@ -473,7 +473,7 @@ export const QrCodeScannerModal: React.FC<Props> = ({ open, onClose, onDecoded, 
                     <Upload
                       beforeUpload={handleLerValorDeFoto}
                       showUploadList={false}
-                      accept="image/*"
+                      accept="image/*,.pdf,application/pdf"
                     >
                       <Button size="small" icon={<CameraOutlined />} loading={lendoFotoValor}>
                         Fotografar cupom inteiro (ler valor)
@@ -545,7 +545,7 @@ export const QrCodeScannerModal: React.FC<Props> = ({ open, onClose, onDecoded, 
                   <Upload.Dragger
                     beforeUpload={handleLerImagem}
                     showUploadList={false}
-                    accept="image/*"
+                    accept="image/*,.pdf,application/pdf"
                     style={{ padding: 24, background: '#F9F7F2', borderColor: '#E6E0D4', borderRadius: 6 }}
                   >
                     <p className="ant-upload-drag-icon">
