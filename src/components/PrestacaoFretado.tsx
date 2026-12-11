@@ -7,7 +7,6 @@ import {
   Input,
   InputNumber,
   DatePicker,
-  Statistic,
   Checkbox,
   message,
   Typography,
@@ -59,7 +58,6 @@ export const PrestacaoFretado: React.FC<Props> = ({
   const [arquivoFile, setArquivoFile] = useState<File | null>(null);
   const [arquivoUrlPersistida, setArquivoUrlPersistida] = useState<string>('');
   const [valorTotal, setValorTotal] = useState<number>(0);
-  const [valorIndividual, setValorIndividual] = useState<number>(0);
   const [declarou, setDeclarou] = useState(false);
   const [protocoloGerado, setProtocoloGerado] = useState<ProtocoloMensal | null>(null);
   const [modalSucesso, setModalSucesso] = useState(false);
@@ -109,10 +107,7 @@ export const PrestacaoFretado: React.FC<Props> = ({
     message.success(`Dados do QR Code (${dados.numeroDocumento}) preenchidos automaticamente!`);
   };
 
-  // Quando a NF for coletiva, o reembolso incide sobre o Valor Individual do estudante
-  const baseCalculo = valorIndividual > 0 ? valorIndividual : valorTotal;
   const percentualFaixa = alunoAtual.faixaReembolso === '100%' ? 1.0 : 0.75;
-  const valorEstimadoReembolso = Number((baseCalculo * percentualFaixa).toFixed(2));
 
   const handleProcessarDocumento = async (file: File) => {
     setLoadingIa(true);
@@ -175,7 +170,6 @@ export const PrestacaoFretado: React.FC<Props> = ({
     setArquivoUrlPersistida('');
     setDadosIa(null);
     setValorTotal(0);
-    setValorIndividual(0);
     setDeclarou(false);
     setChaveOuQrAtual('');
     setUrlVerificacaoAtual('');
@@ -389,7 +383,6 @@ export const PrestacaoFretado: React.FC<Props> = ({
               style={{ marginTop: 12 }}
               onValuesChange={(_, all) => {
                 setValorTotal(Number(all.valorTotal) || 0);
-                setValorIndividual(Number(all.valorIndividual) || 0);
               }}
             >
               {empresasTransporte.length > 0 && (
@@ -528,7 +521,6 @@ export const PrestacaoFretado: React.FC<Props> = ({
                     prefix="R$"
                     placeholder="Igual ao total"
                     style={{ width: '100%', borderRadius: 6 }}
-                    onChange={(val) => setValorIndividual(Number(val) || 0)}
                   />
                 </Form.Item>
               </div>
@@ -543,35 +535,6 @@ export const PrestacaoFretado: React.FC<Props> = ({
                 />
               )}
             </Form>
-
-            {/* ESTIMATIVA INSTITUCIONAL */}
-            <Card
-              size="small"
-              className="semec-card semec-card-accent-green"
-              style={{
-                borderRadius: 6,
-                marginBottom: 20,
-                background: '#FFFFFF',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 4px', flexWrap: 'wrap', gap: 8 }}>
-                <div>
-                  <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>
-                    Base de Cálculo ({valorIndividual > 0 ? 'Cota Individual' : 'Valor Total NF'}):
-                  </Text>
-                  <div style={{ fontWeight: 600, color: '#1F2421', fontSize: 13 }}>
-                    Faixa {alunoAtual.faixaReembolso} sobre R$ {baseCalculo.toFixed(2)}
-                  </div>
-                </div>
-                <Statistic
-                  title={<span style={{ fontSize: 12, color: '#59615C' }}>Valor Estimado de Reembolso</span>}
-                  value={valorEstimadoReembolso}
-                  precision={2}
-                  prefix="R$"
-                  valueStyle={{ color: '#1B5E3A', fontWeight: 700, fontSize: 22 }}
-                />
-              </div>
-            </Card>
 
             {/* TERMO DE VERACIDADE */}
             <div
@@ -680,7 +643,7 @@ export const PrestacaoFretado: React.FC<Props> = ({
                 <strong>Estudante:</strong> {protocoloGerado?.alunoNome}
               </span>
               <span>
-                <strong>Reembolso Estimado:</strong> R$ {protocoloGerado?.valorReembolsoEstimado.toFixed(2)}
+                <strong>Valor da NF:</strong> R$ {protocoloGerado?.valorTotalComprovado.toFixed(2)}
               </span>
             </div>
             <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 8 }}>

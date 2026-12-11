@@ -110,8 +110,7 @@ export const AreaAluno: React.FC = () => {
 
   const confirmarFechamentoMesConsolidado = (
     protocolosDoMes: typeof protocolos,
-    somaComprovado: number,
-    somaReembolso: number
+    somaComprovado: number
   ) => {
     Modal.confirm({
       title: `Fechar o mês ${formatarMesReferencia(mesReferencia)} e liberar Anexo IV?`,
@@ -131,10 +130,6 @@ export const AreaAluno: React.FC = () => {
           />
           <div style={{ background: '#F9F7F2', border: '1px solid #E6E0D4', borderRadius: 6, padding: 10, fontSize: 13 }}>
             <div><strong>Valor Total Somado:</strong> R$ {somaComprovado.toFixed(2)}</div>
-            <div>
-              <strong>Reembolso Estimado ({alunoAtual.faixaReembolso}):</strong>{' '}
-              <strong style={{ color: '#1B5E3A' }}>R$ {somaReembolso.toFixed(2)}</strong>
-            </div>
           </div>
         </div>
       ),
@@ -551,8 +546,7 @@ export const AreaAluno: React.FC = () => {
                             {p.tipoTransporte === 'FRETADO' ? 'Fretado' : 'Circular'}
                           </Tag>
                           <div style={{ fontSize: 12, color: '#59615C', marginTop: 4 }}>
-                            Comprovado: R$ {p.valorTotalComprovado.toFixed(2)} • Reembolso Estimado: R${' '}
-                            {p.valorReembolsoEstimado.toFixed(2)}
+                            Valor informado: R$ {p.valorTotalComprovado.toFixed(2)}
                           </div>
                         </div>
                         <Space wrap>
@@ -622,8 +616,7 @@ export const AreaAluno: React.FC = () => {
                             onClick={() =>
                               confirmarFechamentoMesConsolidado(
                                 protocolosDoMesAtual,
-                                somaTotalMes,
-                                somaReembolsoMes
+                                somaTotalMes
                               )
                             }
                           >

@@ -350,10 +350,6 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({
             <div>
               <strong>Valor TOTAL consolidado (Anexo IV):</strong> R$ {totalGasto.toFixed(2)}
             </div>
-            <div>
-              <strong>Reembolso estimado ({alunoAtual.faixaReembolso}):</strong>{' '}
-              <strong style={{ color: '#1B5E3A' }}>R$ {totalReembolso.toFixed(2)}</strong>
-            </div>
           </div>
         </div>
       ),
@@ -686,13 +682,6 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({
               prefix="R$"
               valueStyle={{ fontWeight: 600, color: '#1F2421' }}
             />
-            <Statistic
-              title={`Reembolso (${alunoAtual.faixaReembolso})`}
-              value={totalReembolso}
-              precision={2}
-              prefix="R$"
-              valueStyle={{ fontWeight: 700, color: '#1B5E3A' }}
-            />
           </div>
 
           <Button
@@ -849,7 +838,7 @@ export const PrestacaoLinhaCircular: React.FC<Props> = ({
                 <strong>Estudante:</strong> {protocoloGerado?.alunoNome}
               </span>
               <span>
-                <strong>Reembolso Estimado:</strong> R$ {protocoloGerado?.valorReembolsoEstimado.toFixed(2)}
+                <strong>Valor Informado:</strong> R$ {protocoloGerado?.valorTotalComprovado.toFixed(2)}
               </span>
             </div>
             <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 8 }}>
